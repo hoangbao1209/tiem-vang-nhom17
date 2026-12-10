@@ -1,14 +1,19 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header no-print">
   <div>
     <h1>Tra cứu Sản phẩm tồn kho</h1>
-    <div class="page-subtitle">Hiển thị số lượng sản phẩm hiện có trong kho tại thời điểm tra cứu, đơn giá mua, % lợi nhuận và đơn giá bán hiện hành.</div>
+    <div class="page-subtitle">Tra cứu số lượng tồn hiện hành, đơn vị tính, đơn giá mua, % lợi nhuận và đơn giá bán</div>
   </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;">
-    <button type="button" class="btn btn-outline" onclick="window.print()">🖨️ In danh sách</button>
-    <a class="btn btn-dark" href="{{ url_for('admin.stocktake_create') }}">📋 Lập phiếu kiểm kê</a>
-    <a class="btn btn-primary" href="{{ url_for('admin.purchase_create') }}">+ Nhập thêm hàng</a>
+  <div class="header-actions-group">
+    <button type="button" class="btn btn-outline" onclick="window.print()">{{ icon('print', 'icon-sm') }} In danh sách</button>
+    {% if has_perm('stocktakes') %}
+      <a class="btn btn-dark" href="{{ url_for('admin.stocktake_create') }}">{{ icon('clipboard', 'icon-sm') }} Lập phiếu kiểm kê</a>
+    {% endif %}
+    {% if has_perm('purchases') %}
+      <a class="btn btn-primary" href="{{ url_for('admin.purchase_create') }}">{{ icon('plus', 'icon-sm') }} Nhập thêm hàng</a>
+    {% endif %}
   </div>
 </div>
 
@@ -16,7 +21,7 @@
   <form method="get" class="filter-bar no-print">
     <div class="form-group" style="flex:1;min-width:210px;">
       <label>Mã SP / Tên sản phẩm / Chất liệu</label>
-      <input type="text" name="q" value="{{ q }}" placeholder="VD: SP001, SJC, Nhẫn 18K...">
+      <input type="text" name="q" value="{{ q }}" placeholder="SP001, SJC, Nhẫn 18K...">
     </div>
     <div class="form-group">
       <label>Loại sản phẩm</label>
@@ -44,15 +49,18 @@
         <option value="Ngừng kinh doanh" {{ 'selected' if tinh_trang == 'Ngừng kinh doanh' else '' }}>Ngừng kinh doanh</option>
       </select>
     </div>
-    <button type="submit" class="btn btn-dark">Tra cứu</button>
+    <button type="submit" class="btn btn-dark">{{ icon('search', 'icon-sm') }} Tra cứu</button>
     <a class="btn btn-outline" href="{{ url_for('admin.inventory_lookup') }}">Đặt lại</a>
   </form>
 
-  <div class="voucher-sheet-head" style="margin-bottom:14px;">
+  <div class="voucher-sheet-head" style="margin-bottom:16px;">
     <div class="voucher-sheet-brand">{{ store.TenCuaHang }}</div>
-    <h2 class="voucher-sheet-title" style="font-size:1.3rem;">DANH SÁCH SẢN PHẨM TỒN KHO</h2>
-    <div style="font-size:0.85rem;color:var(--slate-500);">
-      Thời điểm tra cứu: <strong>{{ today|date }}</strong> — Tổng số mặt hàng: <strong>{{ rows|length }}</strong> — Tổng giá trị vốn tồn: <strong style="color:var(--gold-700);">{{ tong_gia_tri_von|vnd }}</strong>
+    <h2 class="voucher-sheet-title" style="font-size:1.4rem;">DANH SÁCH SẢN PHẨM TỒN KHO</h2>
+    <div style="font-size:0.84rem;color:var(--text-muted);">
+      Thời điểm tra cứu: <strong>{{ today|date }}</strong> — Tổng mặt hàng: <strong>{{ rows|length }}</strong>
+      {% if has_perm('purchases') %}
+        — Tổng giá trị vốn tồn: <strong style="color:var(--gold);">{{ tong_gia_tri_von|vnd }}</strong>
+      {% endif %}
     </div>
   </div>
 
@@ -65,8 +73,10 @@
           <th>Tên sản phẩm</th>
           <th>Loại sản phẩm</th>
           <th>ĐVT</th>
-          <th class="text-right">Đơn giá mua</th>
-          <th class="text-center">% Lợi nhuận</th>
+          {% if has_perm('purchases') %}
+            <th class="text-right">Đơn giá mua</th>
+            <th class="text-center">% Lợi nhuận</th>
+          {% endif %}
           <th class="text-right">Đơn giá bán</th>
           <th class="text-center">Số lượng tồn</th>
           <th class="text-center">Tình trạng</th>
@@ -76,16 +86,18 @@
         {% for r in rows %}
           <tr>
             <td>{{ loop.index }}</td>
-            <td><strong>{{ r.MaSP }}</strong></td>
+            <td><span class="code-mono">{{ r.MaSP }}</span></td>
             <td><strong>{{ r.TenSP }}</strong></td>
             <td>{{ r.TenLoaiSP }}</td>
             <td>{{ r.TenDVT }}</td>
-            <td class="text-right">{{ r.DonGiaMua|vnd }}</td>
-            <td class="text-center"><span class="badge badge-gold">{{ r.PhanTramLoiNhuan|pct }}</span></td>
-            <td class="text-right" style="font-weight:700;color:var(--gold-600);">{{ r.DonGiaBan|vnd }}</td>
+            {% if has_perm('purchases') %}
+              <td class="text-right">{{ r.DonGiaMua|vnd }}</td>
+              <td class="text-center"><span class="badge badge-gold">{{ r.PhanTramLoiNhuan|pct }}</span></td>
+            {% endif %}
+            <td class="text-right" style="font-weight:600;color:var(--gold);">{{ r.DonGiaBan|vnd }}</td>
             <td class="text-center">
               <span class="badge {{ 'badge-danger' if r.SoLuongTon <= 0 else ('badge-warning' if r.SoLuongTon <= min_ton else 'badge-success') }}">
-                {{ r.SoLuongTon|qty }}
+                {{ r.SoLuongTon|qty }} {{ r.TenDVT }}
               </span>
             </td>
             <td class="text-center">
@@ -95,7 +107,7 @@
             </td>
           </tr>
         {% else %}
-          <tr><td colspan="10" class="text-center">Không tìm thấy sản phẩm phù hợp với tiêu chí tra cứu.</td></tr>
+          <tr><td colspan="{{ 10 if has_perm('purchases') else 8 }}" class="text-center">Không tìm thấy sản phẩm phù hợp tiêu chí tra cứu.</td></tr>
         {% endfor %}
       </tbody>
     </table>

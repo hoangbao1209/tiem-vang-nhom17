@@ -1,6 +1,15 @@
 """Tầng Truy cập Dữ liệu (Data Access Layer / Repositories).
 Mọi câu lệnh SQL đều tập trung tại đây; tầng Presentation không bao giờ truy cập trực tiếp SQL.
 """
+from .utils import normalize_phone_digits
+
+
+def _phone_sql(col):
+    """Chuẩn hóa cột số điện thoại trong SQL để tra cứu không bị trượt do dấu cách/gạch ngang."""
+    return (
+        f"REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE({col}, ''), ' ', ''), '-', ''), '.', ''), '(', ''), ')', '')"
+    )
+
 
 # ------------------------------------------------------------------ SINH MÃ TỰ ĐỘNG
 def next_code(conn, table, pk_col, prefix, width=3):
@@ -28,12 +37,18 @@ def get_unit(conn, ma_dvt):
     return conn.execute("SELECT * FROM DONVITINH WHERE MaDVT = ?", (ma_dvt,)).fetchone()
 
 
-def insert_unit(conn, ma_dvt, ten_dvt):
-    conn.execute("INSERT INTO DONVITINH(MaDVT, TenDVT) VALUES (?, ?)", (ma_dvt, ten_dvt))
+def insert_unit(conn, ma_dvt, ten_dvt, cho_phep_thap_phan=0):
+    conn.execute(
+        "INSERT INTO DONVITINH(MaDVT, TenDVT, ChoPhepThapPhan) VALUES (?, ?, ?)",
+        (ma_dvt, ten_dvt, 1 if cho_phep_thap_phan else 0),
+    )
 
 
-def update_unit(conn, ma_dvt, ten_dvt):
-    conn.execute("UPDATE DONVITINH SET TenDVT = ? WHERE MaDVT = ?", (ten_dvt, ma_dvt))
+def update_unit(conn, ma_dvt, ten_dvt, cho_phep_thap_phan=0):
+    conn.execute(
+        "UPDATE DONVITINH SET TenDVT = ?, ChoPhepThapPhan = ? WHERE MaDVT = ?",
+        (ten_dvt, 1 if cho_phep_thap_phan else 0, ma_dvt),
+    )
 
 
 def delete_unit(conn, ma_dvt):
@@ -46,21 +61,16 @@ def count_categories_by_unit(conn, ma_dvt):
 
 def list_categories(conn):
     return conn.execute(
-        "SELECT l.*, d.TenDVT, "
-        "(SELECT COUNT(*) FROM SANPHAM sp WHERE sp.MaLoaiSP = l.MaLoaiSP) AS SoSP, "
-        "(SELECT COUNT(*) FROM SANPHAM sp WHERE sp.MaLoaiSP = l.MaLoaiSP "
-        " AND sp.HienThi = 1 AND sp.TinhTrang = 'Đang kinh doanh') AS SoSPDangBan, "
-        "(SELECT sp.HinhAnh FROM SANPHAM sp WHERE sp.MaLoaiSP = l.MaLoaiSP "
-        " AND sp.HienThi = 1 AND sp.TinhTrang = 'Đang kinh doanh' "
-        " ORDER BY sp.MaSP LIMIT 1) AS HinhAnh "
+        "SELECT l.*, d.TenDVT, d.ChoPhepThapPhan, "
+        "(SELECT COUNT(*) FROM SANPHAM sp WHERE sp.MaLoaiSP = l.MaLoaiSP) AS SoSP "
         "FROM LOAISANPHAM l JOIN DONVITINH d ON d.MaDVT = l.MaDVT ORDER BY l.MaLoaiSP"
     ).fetchall()
 
 
 def get_category(conn, ma_loai):
     return conn.execute(
-        "SELECT l.*, d.TenDVT FROM LOAISANPHAM l JOIN DONVITINH d ON d.MaDVT = l.MaDVT "
-        "WHERE l.MaLoaiSP = ?",
+        "SELECT l.*, d.TenDVT, d.ChoPhepThapPhan FROM LOAISANPHAM l "
+        "JOIN DONVITINH d ON d.MaDVT = l.MaDVT WHERE l.MaLoaiSP = ?",
         (ma_loai,),
     ).fetchone()
 
@@ -87,11 +97,22 @@ def count_products_by_category(conn, ma_loai):
     return conn.execute("SELECT COUNT(*) FROM SANPHAM WHERE MaLoaiSP = ?", (ma_loai,)).fetchone()[0]
 
 
+def count_category_transactions(conn, ma_loai):
+    return conn.execute(
+        "SELECT COUNT(*) FROM SANPHAM sp WHERE sp.MaLoaiSP = ? AND ("
+        "  EXISTS (SELECT 1 FROM CT_PHIEUMUAHANG m WHERE m.MaSP = sp.MaSP)"
+        "  OR EXISTS (SELECT 1 FROM CT_PHIEUBANHANG b WHERE b.MaSP = sp.MaSP)"
+        "  OR EXISTS (SELECT 1 FROM CT_PHIEUKIEMKE k WHERE k.MaSP = sp.MaSP)"
+        ")",
+        (ma_loai,),
+    ).fetchone()[0]
+
+
 # ------------------------------------------------------------------ SẢN PHẨM
 PRODUCT_SELECT = """
 SELECT sp.MaSP, sp.TenSP, sp.MaLoaiSP, sp.DonGiaMua, sp.SoLuongTon, sp.TinhTrang,
        sp.ChatLieu, sp.TuoiVang, sp.TrongLuong, sp.BaoHanh, sp.MoTa, sp.HinhAnh, sp.HienThi,
-       l.TenLoaiSP, l.PhanTramLoiNhuan, d.MaDVT, d.TenDVT,
+       l.TenLoaiSP, l.PhanTramLoiNhuan, d.MaDVT, d.TenDVT, d.ChoPhepThapPhan,
        ROUND(sp.DonGiaMua * (1.0 + l.PhanTramLoiNhuan), 0) AS DonGiaBan,
        CASE
          WHEN EXISTS (SELECT 1 FROM CT_PHIEUMUAHANG m WHERE m.MaSP = sp.MaSP)
@@ -110,6 +131,18 @@ def get_product(conn, ma_sp):
     return conn.execute(PRODUCT_SELECT + " WHERE sp.MaSP = ?", (ma_sp,)).fetchone()
 
 
+def get_product_by_name(conn, ten_sp, exclude_ma_sp=None):
+    if exclude_ma_sp:
+        return conn.execute(
+            "SELECT MaSP, TenSP FROM SANPHAM WHERE LOWER(TRIM(TenSP)) = LOWER(TRIM(?)) AND MaSP <> ?",
+            (ten_sp, exclude_ma_sp),
+        ).fetchone()
+    return conn.execute(
+        "SELECT MaSP, TenSP FROM SANPHAM WHERE LOWER(TRIM(TenSP)) = LOWER(TRIM(?))",
+        (ten_sp,),
+    ).fetchone()
+
+
 def list_products(
     conn,
     q="",
@@ -124,7 +157,9 @@ def list_products(
 ):
     where, args = ["1=1"], []
     if q:
-        where.append("(sp.MaSP LIKE ? OR sp.TenSP LIKE ? OR l.TenLoaiSP LIKE ? OR COALESCE(sp.ChatLieu, '') LIKE ?)")
+        where.append(
+            "(sp.MaSP LIKE ? OR sp.TenSP LIKE ? OR l.TenLoaiSP LIKE ? OR COALESCE(sp.ChatLieu, '') LIKE ?)"
+        )
         like = f"%{q}%"
         args += [like, like, like, like]
     if ma_loai:
@@ -149,14 +184,6 @@ def list_products(
     if limit:
         sql += f" LIMIT {int(limit)}"
     return conn.execute(sql, args).fetchall()
-
-
-def list_related_products(conn, ma_loai, exclude_ma_sp, limit=4):
-    return conn.execute(
-        PRODUCT_SELECT + " WHERE sp.HienThi = 1 AND sp.TinhTrang = 'Đang kinh doanh' "
-        "AND sp.MaLoaiSP = ? AND sp.MaSP <> ? ORDER BY sp.MaSP ASC LIMIT ?",
-        (ma_loai, exclude_ma_sp, limit),
-    ).fetchall()
 
 
 def insert_product(conn, data):
@@ -203,13 +230,22 @@ def increase_stock_on_purchase(conn, ma_sp, so_luong, don_gia_mua):
     )
 
 
-def decrease_stock_atomic(conn, ma_sp, so_luong):
+def adjust_stock_atomic(conn, ma_sp, delta):
+    """Điều chỉnh tồn kho nguyên tử (delta có thể âm hoặc dương), chặn tồn kho âm."""
     cur = conn.execute(
-        "UPDATE SANPHAM SET SoLuongTon = ROUND(SoLuongTon - ?, 3) "
-        "WHERE MaSP = ? AND SoLuongTon + 1e-9 >= ?",
-        (so_luong, ma_sp, so_luong),
+        "UPDATE SANPHAM SET SoLuongTon = ROUND(SoLuongTon + ?, 3) "
+        "WHERE MaSP = ? AND (SoLuongTon + ?) >= -1e-9",
+        (delta, ma_sp, delta),
     )
-    return cur.rowcount == 1
+    if cur.rowcount == 1:
+        # Đưa -0.0 về 0
+        conn.execute("UPDATE SANPHAM SET SoLuongTon = 0 WHERE MaSP = ? AND ABS(SoLuongTon) < 1e-9", (ma_sp,))
+        return True
+    return False
+
+
+def decrease_stock_atomic(conn, ma_sp, so_luong):
+    return adjust_stock_atomic(conn, ma_sp, -abs(float(so_luong)))
 
 
 def restore_stock(conn, ma_sp, so_luong):
@@ -219,13 +255,39 @@ def restore_stock(conn, ma_sp, so_luong):
     )
 
 
+def get_latest_active_purchase_price(conn, ma_sp):
+    row = conn.execute(
+        "SELECT c.DonGiaMua FROM CT_PHIEUMUAHANG c "
+        "JOIN PHIEUMUAHANG p ON p.SoPhieuMua = c.SoPhieuMua "
+        "WHERE c.MaSP = ? AND p.TrangThai = 'Hoàn tất' "
+        "ORDER BY p.NgayLap DESC, p.SoPhieuMua DESC, c.MaCTPM DESC LIMIT 1",
+        (ma_sp,),
+    ).fetchone()
+    return float(row["DonGiaMua"]) if row is not None else None
+
+
+def update_product_buy_price(conn, ma_sp, don_gia_mua):
+    conn.execute("UPDATE SANPHAM SET DonGiaMua = ? WHERE MaSP = ?", (don_gia_mua, ma_sp))
+
+
 # ------------------------------------------------------------------ NHÀ CUNG CẤP
 def list_suppliers(conn, q="", tinh_trang=""):
     where, args = ["1=1"], []
     if q:
-        where.append("(n.MaNCC LIKE ? OR n.TenNCC LIKE ? OR COALESCE(n.SoDienThoai, '') LIKE ? OR COALESCE(n.DiaChi, '') LIKE ?)")
         like = f"%{q}%"
-        args += [like, like, like, like]
+        q_digits = normalize_phone_digits(q)
+        if q_digits:
+            where.append(
+                f"(n.MaNCC LIKE ? OR n.TenNCC LIKE ? OR {_phone_sql('n.SoDienThoai')} LIKE ? "
+                f"OR COALESCE(n.DiaChi, '') LIKE ?)"
+            )
+            args += [like, like, f"%{q_digits}%", like]
+        else:
+            where.append(
+                "(n.MaNCC LIKE ? OR n.TenNCC LIKE ? OR COALESCE(n.SoDienThoai, '') LIKE ? "
+                "OR COALESCE(n.DiaChi, '') LIKE ?)"
+            )
+            args += [like, like, like, like]
     if tinh_trang:
         where.append("n.TinhTrang = ?")
         args.append(tinh_trang)
@@ -234,7 +296,7 @@ def list_suppliers(conn, q="", tinh_trang=""):
         "(SELECT COUNT(*) FROM PHIEUMUAHANG p WHERE p.MaNCC = n.MaNCC) AS SoPhieu, "
         "COALESCE((SELECT SUM(ROUND(c.SoLuong * c.DonGiaMua, 2)) "
         "          FROM CT_PHIEUMUAHANG c JOIN PHIEUMUAHANG p ON p.SoPhieuMua = c.SoPhieuMua "
-        "          WHERE p.MaNCC = n.MaNCC), 0) AS TongMua "
+        "          WHERE p.MaNCC = n.MaNCC AND p.TrangThai = 'Hoàn tất'), 0) AS TongMua "
         "FROM NHACUNGCAP n WHERE " + " AND ".join(where) + " ORDER BY n.MaNCC",
         args,
     ).fetchall()
@@ -242,6 +304,18 @@ def list_suppliers(conn, q="", tinh_trang=""):
 
 def get_supplier(conn, ma_ncc):
     return conn.execute("SELECT * FROM NHACUNGCAP WHERE MaNCC = ?", (ma_ncc,)).fetchone()
+
+
+def get_supplier_by_name(conn, ten_ncc, exclude_ma_ncc=None):
+    if exclude_ma_ncc:
+        return conn.execute(
+            "SELECT MaNCC, TenNCC FROM NHACUNGCAP WHERE LOWER(TRIM(TenNCC)) = LOWER(TRIM(?)) AND MaNCC <> ?",
+            (ten_ncc, exclude_ma_ncc),
+        ).fetchone()
+    return conn.execute(
+        "SELECT MaNCC, TenNCC FROM NHACUNGCAP WHERE LOWER(TRIM(TenNCC)) = LOWER(TRIM(?))",
+        (ten_ncc,),
+    ).fetchone()
 
 
 def insert_supplier(conn, ma_ncc, ten, dia_chi, sdt, tinh_trang):
@@ -317,6 +391,12 @@ def get_user_by_username(conn, username):
     return conn.execute("SELECT * FROM NGUOIDUNG WHERE TenDangNhap = ?", (username,)).fetchone()
 
 
+def count_active_managers(conn):
+    return conn.execute(
+        "SELECT COUNT(*) FROM NGUOIDUNG WHERE VaiTro = 'QuanLy' AND TinhTrang = 'Đang làm việc'"
+    ).fetchone()[0]
+
+
 def list_users(conn):
     return conn.execute(
         "SELECT u.MaNV, u.TenNV, u.VaiTro, u.TenDangNhap, u.CoQuyenChuyenNguoc, u.TinhTrang, "
@@ -345,6 +425,13 @@ def update_user_password(conn, ma_nv, pw_hash):
     conn.execute("UPDATE NGUOIDUNG SET MatKhau = ? WHERE MaNV = ?", (pw_hash, ma_nv))
 
 
+def update_user_role(conn, ma_nv, vai_tro, co_quyen):
+    conn.execute(
+        "UPDATE NGUOIDUNG SET VaiTro = ?, CoQuyenChuyenNguoc = ? WHERE MaNV = ?",
+        (vai_tro, co_quyen, ma_nv),
+    )
+
+
 def update_user_revert_perm(conn, ma_nv, val):
     conn.execute("UPDATE NGUOIDUNG SET CoQuyenChuyenNguoc = ? WHERE MaNV = ?", (val, ma_nv))
 
@@ -360,9 +447,32 @@ def delete_user(conn, ma_nv):
 def get_tham_so(conn):
     row = conn.execute("SELECT * FROM THAMSO WHERE MaThamSo = 1").fetchone()
     if row is None:
-        conn.execute("INSERT INTO THAMSO(MaThamSo, TiLeTraTruoc) VALUES (1, 0.5000)")
+        conn.execute(
+            "INSERT INTO THAMSO(MaThamSo, TiLeTraTruoc, NguongCanhBaoTon, "
+            "ChoPhepNVBanSuaPhieu, ChoPhepNVKhoSuaPhieuMua, TenCuaHang, DiaChi, SoDienThoai, Email) "
+            "VALUES (1, 0.5000, 2, 1, 1, 'SevenTeen Jewellers', "
+            "'123 Lê Lợi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh', '0909171717', 'lienhe@seventeenjewellers.vn')"
+        )
         row = conn.execute("SELECT * FROM THAMSO WHERE MaThamSo = 1").fetchone()
     return row
+
+
+def update_tham_so(conn, data):
+    conn.execute(
+        "UPDATE THAMSO SET TiLeTraTruoc = ?, NguongCanhBaoTon = ?, "
+        "ChoPhepNVBanSuaPhieu = ?, ChoPhepNVKhoSuaPhieuMua = ?, "
+        "TenCuaHang = ?, DiaChi = ?, SoDienThoai = ?, Email = ? WHERE MaThamSo = 1",
+        (
+            data["TiLeTraTruoc"],
+            data["NguongCanhBaoTon"],
+            data["ChoPhepNVBanSuaPhieu"],
+            data["ChoPhepNVKhoSuaPhieuMua"],
+            data["TenCuaHang"],
+            data["DiaChi"],
+            data["SoDienThoai"],
+            data["Email"],
+        ),
+    )
 
 
 def update_ti_le_tra_truoc(conn, ti_le_decimal):
@@ -389,8 +499,27 @@ def list_rule_logs(conn, limit=30):
 # ------------------------------------------------------------------ PHIẾU MUA HÀNG
 def insert_purchase(conn, so_phieu, ngay_lap, ma_ncc, ma_nv, ghi_chu):
     conn.execute(
-        "INSERT INTO PHIEUMUAHANG(SoPhieuMua, NgayLap, MaNCC, MaNV_Lap, GhiChu) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO PHIEUMUAHANG(SoPhieuMua, NgayLap, MaNCC, MaNV_Lap, TrangThai, GhiChu) "
+        "VALUES (?, ?, ?, ?, 'Hoàn tất', ?)",
         (so_phieu, ngay_lap, ma_ncc, ma_nv, ghi_chu),
+    )
+
+
+def update_purchase_header(conn, so_phieu, ngay_lap, ma_ncc, ghi_chu, ngay_cap_nhat):
+    conn.execute(
+        "UPDATE PHIEUMUAHANG SET NgayLap = ?, MaNCC = ?, GhiChu = ?, NgayCapNhat = ? WHERE SoPhieuMua = ?",
+        (ngay_lap, ma_ncc, ghi_chu, ngay_cap_nhat, so_phieu),
+    )
+
+
+def delete_purchase_lines(conn, so_phieu):
+    conn.execute("DELETE FROM CT_PHIEUMUAHANG WHERE SoPhieuMua = ?", (so_phieu,))
+
+
+def cancel_purchase(conn, so_phieu, ly_do_huy, ngay_cap_nhat):
+    conn.execute(
+        "UPDATE PHIEUMUAHANG SET TrangThai = 'Đã hủy', LyDoHuy = ?, NgayCapNhat = ? WHERE SoPhieuMua = ?",
+        (ly_do_huy, ngay_cap_nhat, so_phieu),
     )
 
 
@@ -402,22 +531,35 @@ def insert_purchase_line(conn, so_phieu, so_dong, ma_sp, so_luong, don_gia):
     )
 
 
-def list_purchases(conn, q="", ma_ncc="", tu_ngay="", den_ngay=""):
+def list_purchases(conn, q="", ma_ncc="", trang_thai="", tu_ngay="", den_ngay="", limit=None):
     where, args = ["1=1"], []
     if q:
-        where.append("(p.SoPhieuMua LIKE ? OR n.MaNCC LIKE ? OR n.TenNCC LIKE ?)")
         like = f"%{q}%"
-        args += [like, like, like]
+        q_digits = normalize_phone_digits(q)
+        if q_digits:
+            where.append(
+                f"(p.SoPhieuMua LIKE ? OR n.MaNCC LIKE ? OR n.TenNCC LIKE ? "
+                f"OR {_phone_sql('n.SoDienThoai')} LIKE ?)"
+            )
+            args += [like, like, like, f"%{q_digits}%"]
+        else:
+            where.append(
+                "(p.SoPhieuMua LIKE ? OR n.MaNCC LIKE ? OR n.TenNCC LIKE ? OR COALESCE(n.SoDienThoai, '') LIKE ?)"
+            )
+            args += [like, like, like, like]
     if ma_ncc:
         where.append("p.MaNCC = ?")
         args.append(ma_ncc)
+    if trang_thai:
+        where.append("p.TrangThai = ?")
+        args.append(trang_thai)
     if tu_ngay:
         where.append("substr(p.NgayLap, 1, 10) >= ?")
         args.append(tu_ngay)
     if den_ngay:
         where.append("substr(p.NgayLap, 1, 10) <= ?")
         args.append(den_ngay)
-    return conn.execute(
+    sql = (
         "SELECT p.*, n.TenNCC, n.SoDienThoai, u.TenNV AS NguoiLap, "
         "(SELECT COUNT(*) FROM CT_PHIEUMUAHANG c WHERE c.SoPhieuMua = p.SoPhieuMua) AS SoMatHang, "
         "COALESCE((SELECT SUM(ROUND(c.SoLuong * c.DonGiaMua, 2)) "
@@ -425,9 +567,11 @@ def list_purchases(conn, q="", ma_ncc="", tu_ngay="", den_ngay=""):
         "FROM PHIEUMUAHANG p "
         "JOIN NHACUNGCAP n ON n.MaNCC = p.MaNCC "
         "LEFT JOIN NGUOIDUNG u ON u.MaNV = p.MaNV_Lap "
-        "WHERE " + " AND ".join(where) + " ORDER BY p.NgayLap DESC, p.SoPhieuMua DESC",
-        args,
-    ).fetchall()
+        "WHERE " + " AND ".join(where) + " ORDER BY p.NgayLap DESC, p.SoPhieuMua DESC"
+    )
+    if limit:
+        sql += f" LIMIT {int(limit)}"
+    return conn.execute(sql, args).fetchall()
 
 
 def get_purchase(conn, so_phieu):
@@ -445,7 +589,7 @@ def get_purchase(conn, so_phieu):
         return None, []
     lines = conn.execute(
         "SELECT ct.*, ROUND(ct.SoLuong * ct.DonGiaMua, 2) AS ThanhTien, "
-        "sp.TenSP, l.TenLoaiSP, d.TenDVT "
+        "sp.TenSP, sp.SoLuongTon, l.TenLoaiSP, d.TenDVT, d.ChoPhepThapPhan "
         "FROM CT_PHIEUMUAHANG ct "
         "JOIN SANPHAM sp ON sp.MaSP = ct.MaSP "
         "JOIN LOAISANPHAM l ON l.MaLoaiSP = sp.MaLoaiSP "
@@ -470,6 +614,23 @@ def insert_sale(conn, data):
     )
 
 
+def update_sale_header(conn, so_phieu, data):
+    conn.execute(
+        "UPDATE PHIEUBANHANG SET NgayLap = ?, TenKhachHang = ?, SoDienThoai = ?, DiaChi = ?, "
+        "PhuongThucThanhToan = ?, TongTien = ?, SoTienNhan = ?, GhiChu = ?, NgayCapNhat = ? "
+        "WHERE SoPhieuBan = ?",
+        (
+            data["NgayLap"], data["TenKhachHang"], data["SoDienThoai"], data["DiaChi"],
+            data["PhuongThucThanhToan"], data["TongTien"], data["SoTienNhan"],
+            data["GhiChu"], data["NgayCapNhat"], so_phieu,
+        ),
+    )
+
+
+def delete_sale_lines(conn, so_phieu):
+    conn.execute("DELETE FROM CT_PHIEUBANHANG WHERE SoPhieuBan = ?", (so_phieu,))
+
+
 def insert_sale_line(conn, so_phieu, so_dong, ma_sp, so_luong, don_gia_ban):
     conn.execute(
         "INSERT INTO CT_PHIEUBANHANG(SoPhieuBan, SoDong, MaSP, SoLuong, DonGiaBan) "
@@ -481,9 +642,19 @@ def insert_sale_line(conn, so_phieu, so_dong, ma_sp, so_luong, don_gia_ban):
 def list_sales(conn, q="", nguon="", trang_thai="", pttt="", tu_ngay="", den_ngay="", limit=None):
     where, args = ["1=1"], []
     if q:
-        where.append("(p.SoPhieuBan LIKE ? OR COALESCE(p.TenKhachHang, '') LIKE ? OR COALESCE(p.SoDienThoai, '') LIKE ?)")
         like = f"%{q}%"
-        args += [like, like, like]
+        q_digits = normalize_phone_digits(q)
+        if q_digits:
+            where.append(
+                f"(p.SoPhieuBan LIKE ? OR COALESCE(p.TenKhachHang, '') LIKE ? "
+                f"OR COALESCE(p.SoDienThoai, '') LIKE ? OR {_phone_sql('p.SoDienThoai')} LIKE ?)"
+            )
+            args += [like, like, like, f"%{q_digits}%"]
+        else:
+            where.append(
+                "(p.SoPhieuBan LIKE ? OR COALESCE(p.TenKhachHang, '') LIKE ? OR COALESCE(p.SoDienThoai, '') LIKE ?)"
+            )
+            args += [like, like, like]
     if nguon:
         where.append("p.Nguon = ?")
         args.append(nguon)
@@ -525,7 +696,7 @@ def get_sale(conn, so_phieu):
         return None, []
     lines = conn.execute(
         "SELECT ct.*, ROUND(ct.SoLuong * ct.DonGiaBan, 2) AS ThanhTien, "
-        "sp.TenSP, sp.HinhAnh, l.TenLoaiSP, d.TenDVT "
+        "sp.TenSP, sp.HinhAnh, sp.SoLuongTon, l.TenLoaiSP, d.TenDVT, d.ChoPhepThapPhan "
         "FROM CT_PHIEUBANHANG ct "
         "JOIN SANPHAM sp ON sp.MaSP = ct.MaSP "
         "JOIN LOAISANPHAM l ON l.MaLoaiSP = sp.MaLoaiSP "
@@ -536,25 +707,61 @@ def get_sale(conn, so_phieu):
     return p, lines
 
 
-def update_sale_complete(conn, so_phieu, ma_nv):
+def update_sale_complete(conn, so_phieu, ma_nv, ngay_cap_nhat=None):
     conn.execute(
         "UPDATE PHIEUBANHANG SET TrangThai = 'Hoàn tất', SoTienNhan = TongTien, "
-        "MaNV_Lap = COALESCE(MaNV_Lap, ?) WHERE SoPhieuBan = ?",
-        (ma_nv, so_phieu),
+        "MaNV_Lap = COALESCE(MaNV_Lap, ?), NgayCapNhat = ? WHERE SoPhieuBan = ?",
+        (ma_nv, ngay_cap_nhat, so_phieu),
     )
 
 
-def update_sale_cancel(conn, so_phieu):
-    conn.execute("UPDATE PHIEUBANHANG SET TrangThai = 'Đã hủy' WHERE SoPhieuBan = ?", (so_phieu,))
+def update_sale_cancel(conn, so_phieu, ly_do_huy=None, ngay_cap_nhat=None):
+    conn.execute(
+        "UPDATE PHIEUBANHANG SET TrangThai = 'Đã hủy', LyDoHuy = ?, NgayCapNhat = ? WHERE SoPhieuBan = ?",
+        (ly_do_huy, ngay_cap_nhat, so_phieu),
+    )
 
 
 # ------------------------------------------------------------------ PHIẾU DỊCH VỤ, THU TIỀN & LỊCH SỬ
 def insert_service_voucher(conn, so_phieu, ngay_lap, ten_kh, sdt, ma_nv, ti_le):
     conn.execute(
-        "INSERT INTO PHIEUDICHVU(SoPhieuDV, NgayLap, TenKhachHang, SoDienThoai, MaNV_Lap, TiLeTraTruocApDung) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO PHIEUDICHVU(SoPhieuDV, NgayLap, TenKhachHang, SoDienThoai, MaNV_Lap, "
+        "TiLeTraTruocApDung, TrangThai) VALUES (?, ?, ?, ?, ?, ?, 'Đang xử lý')",
         (so_phieu, ngay_lap, ten_kh, sdt, ma_nv, ti_le),
     )
+
+
+def update_service_voucher_header(conn, so_phieu, ngay_lap, ten_kh, sdt, ngay_cap_nhat):
+    conn.execute(
+        "UPDATE PHIEUDICHVU SET NgayLap = ?, TenKhachHang = ?, SoDienThoai = ?, NgayCapNhat = ? "
+        "WHERE SoPhieuDV = ?",
+        (ngay_lap, ten_kh, sdt, ngay_cap_nhat, so_phieu),
+    )
+
+
+def cancel_service_voucher(conn, so_phieu, ly_do_huy, ngay_cap_nhat):
+    conn.execute(
+        "UPDATE PHIEUDICHVU SET TrangThai = 'Đã hủy', LyDoHuy = ?, NgayCapNhat = ? WHERE SoPhieuDV = ?",
+        (ly_do_huy, ngay_cap_nhat, so_phieu),
+    )
+
+
+def delete_service_lines(conn, so_phieu):
+    conn.execute("DELETE FROM CT_PHIEUDICHVU WHERE SoPhieuDV = ?", (so_phieu,))
+
+
+def delete_service_prepay_receipts(conn, so_phieu):
+    conn.execute(
+        "DELETE FROM THUTIENDICHVU WHERE SoPhieuDV = ? AND LoaiThu = 'Thu trả trước'",
+        (so_phieu,),
+    )
+
+
+def count_service_post_receipts(conn, so_phieu):
+    return conn.execute(
+        "SELECT COUNT(*) FROM THUTIENDICHVU WHERE SoPhieuDV = ? AND LoaiThu = 'Thu phần còn lại'",
+        (so_phieu,),
+    ).fetchone()[0]
 
 
 def insert_service_line(conn, so_phieu, so_dong, ma_dv, dg_dv, chi_phi, sl, tra_truoc, ngay_giao, ghi_chu=None):
@@ -585,6 +792,7 @@ def list_service_vouchers(conn, q="", tinh_trang="", tu_ngay="", den_ngay="", li
       COALESCE((SELECT SUM(t.SoTienThu)
                 FROM THUTIENDICHVU t WHERE t.SoPhieuDV = p.SoPhieuDV), 0) AS DaThu,
       CASE
+        WHEN p.TrangThai = 'Đã hủy' THEN 'Đã hủy'
         WHEN (SELECT COUNT(*) FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV) > 0
          AND NOT EXISTS (SELECT 1 FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV AND c.TinhTrang <> 'Đã giao')
         THEN 'Hoàn thành'
@@ -595,9 +803,17 @@ def list_service_vouchers(conn, q="", tinh_trang="", tu_ngay="", den_ngay="", li
     """
     where, args = ["1=1"], []
     if q:
-        where.append("(p.SoPhieuDV LIKE ? OR p.TenKhachHang LIKE ? OR p.SoDienThoai LIKE ?)")
         like = f"%{q}%"
-        args += [like, like, like]
+        q_digits = normalize_phone_digits(q)
+        if q_digits:
+            where.append(
+                f"(p.SoPhieuDV LIKE ? OR p.TenKhachHang LIKE ? OR p.SoDienThoai LIKE ? "
+                f"OR {_phone_sql('p.SoDienThoai')} LIKE ?)"
+            )
+            args += [like, like, like, f"%{q_digits}%"]
+        else:
+            where.append("(p.SoPhieuDV LIKE ? OR p.TenKhachHang LIKE ? OR p.SoDienThoai LIKE ?)")
+            args += [like, like, like]
     if tu_ngay:
         where.append("substr(p.NgayLap, 1, 10) >= ?")
         args.append(tu_ngay)
@@ -623,6 +839,7 @@ def get_service_voucher(conn, so_phieu):
         "COALESCE((SELECT SUM(c.TraTruoc) FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV), 0) AS TongTraTruoc, "
         "COALESCE((SELECT SUM(t.SoTienThu) FROM THUTIENDICHVU t WHERE t.SoPhieuDV = p.SoPhieuDV), 0) AS DaThu, "
         "CASE "
+        "  WHEN p.TrangThai = 'Đã hủy' THEN 'Đã hủy' "
         "  WHEN (SELECT COUNT(*) FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV) > 0 "
         "   AND NOT EXISTS (SELECT 1 FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV AND c.TinhTrang <> 'Đã giao') "
         "  THEN 'Hoàn thành' ELSE 'Chưa hoàn thành' "
@@ -661,7 +878,12 @@ def get_service_voucher(conn, so_phieu):
 
 
 def get_service_line(conn, ma_chi_tiet):
-    return conn.execute("SELECT * FROM CT_PHIEUDICHVU WHERE MaChiTiet = ?", (ma_chi_tiet,)).fetchone()
+    return conn.execute(
+        "SELECT ct.*, p.NgayLap, p.TrangThai AS TrangThaiPhieu "
+        "FROM CT_PHIEUDICHVU ct JOIN PHIEUDICHVU p ON p.SoPhieuDV = ct.SoPhieuDV "
+        "WHERE ct.MaChiTiet = ?",
+        (ma_chi_tiet,),
+    ).fetchone()
 
 
 def update_service_line_status(conn, ma_chi_tiet, tinh_trang_moi, ghi_chu=None):
@@ -686,14 +908,22 @@ def insert_status_history(conn, ma_chi_tiet, ma_nv, thoi_diem, cu, moi, ly_do):
 
 
 def list_service_status_items(conn, q="", tinh_trang=""):
-    where, args = ["1=1"], []
+    where, args = ["p.TrangThai <> 'Đã hủy'"], []
     if tinh_trang:
         where.append("ct.TinhTrang = ?")
         args.append(tinh_trang)
     if q:
-        where.append("(p.SoPhieuDV LIKE ? OR p.TenKhachHang LIKE ? OR p.SoDienThoai LIKE ? OR d.TenDichVu LIKE ?)")
         like = f"%{q}%"
-        args += [like, like, like, like]
+        q_digits = normalize_phone_digits(q)
+        if q_digits:
+            where.append(
+                f"(p.SoPhieuDV LIKE ? OR p.TenKhachHang LIKE ? OR {_phone_sql('p.SoDienThoai')} LIKE ? "
+                f"OR d.TenDichVu LIKE ?)"
+            )
+            args += [like, like, f"%{q_digits}%", like]
+        else:
+            where.append("(p.SoPhieuDV LIKE ? OR p.TenKhachHang LIKE ? OR p.SoDienThoai LIKE ? OR d.TenDichVu LIKE ?)")
+            args += [like, like, like, like]
     return conn.execute(
         "SELECT ct.*, p.NgayLap, p.TenKhachHang, p.SoDienThoai, d.TenDichVu, "
         "(ct.SoLuong * (ct.DonGiaDichVu + ct.ChiPhiRieng)) AS ThanhTien, "
@@ -707,6 +937,30 @@ def list_service_status_items(conn, q="", tinh_trang=""):
 
 
 # ------------------------------------------------------------------ KIỂM KÊ KHO
+def query_stock_as_of_date(conn, ngay_iso):
+    """Xác định chính xác tồn kho hệ thống của từng sản phẩm tại cuối ngày ngay_iso (không dùng tồn hiện tại khi kiểm kê quá khứ)."""
+    sql = """
+    SELECT sp.MaSP, sp.TenSP, sp.TinhTrang, sp.SoLuongTon AS TonHienTai,
+           l.TenLoaiSP, d.TenDVT, d.ChoPhepThapPhan,
+           ROUND(
+             sp.SoLuongTon
+             - COALESCE((SELECT SUM(c.SoLuong) FROM CT_PHIEUMUAHANG c
+                         JOIN PHIEUMUAHANG p ON p.SoPhieuMua = c.SoPhieuMua
+                         WHERE c.MaSP = sp.MaSP AND p.TrangThai = 'Hoàn tất'
+                           AND substr(p.NgayLap, 1, 10) > :ngay), 0)
+             + COALESCE((SELECT SUM(c.SoLuong) FROM CT_PHIEUBANHANG c
+                         JOIN PHIEUBANHANG p ON p.SoPhieuBan = c.SoPhieuBan
+                         WHERE c.MaSP = sp.MaSP AND p.TrangThai <> 'Đã hủy'
+                           AND substr(p.NgayLap, 1, 10) > :ngay), 0),
+           3) AS TonTaiNgay
+    FROM SANPHAM sp
+    JOIN LOAISANPHAM l ON l.MaLoaiSP = sp.MaLoaiSP
+    JOIN DONVITINH d ON d.MaDVT = l.MaDVT
+    ORDER BY sp.MaSP ASC
+    """
+    return conn.execute(sql, {"ngay": ngay_iso}).fetchall()
+
+
 def insert_stocktake(conn, so_phieu, ngay_kk, ma_nv, ghi_chu):
     conn.execute(
         "INSERT INTO PHIEUKIEMKE(SoPhieuKK, NgayKiemKe, MaNV_KiemKe, TrangThaiXacNhan, GhiChu) "
@@ -723,8 +977,8 @@ def insert_stocktake_line(conn, so_phieu, ma_sp, ton_ht, ton_tt, chenh_lech, ly_
     )
 
 
-def list_stocktakes(conn):
-    return conn.execute(
+def list_stocktakes(conn, limit=None):
+    sql = (
         "SELECT p.*, u1.TenNV AS NguoiKiemKe, u2.TenNV AS NguoiXacNhan, "
         "(SELECT COUNT(*) FROM CT_PHIEUKIEMKE c WHERE c.SoPhieuKK = p.SoPhieuKK) AS SoSP, "
         "(SELECT COUNT(*) FROM CT_PHIEUKIEMKE c WHERE c.SoPhieuKK = p.SoPhieuKK AND ABS(c.ChenhLech) > 1e-9) AS SoChenhLech "
@@ -732,7 +986,10 @@ def list_stocktakes(conn):
         "LEFT JOIN NGUOIDUNG u1 ON u1.MaNV = p.MaNV_KiemKe "
         "LEFT JOIN NGUOIDUNG u2 ON u2.MaNV = p.MaNV_XacNhan "
         "ORDER BY p.NgayKiemKe DESC, p.SoPhieuKK DESC"
-    ).fetchall()
+    )
+    if limit:
+        sql += f" LIMIT {int(limit)}"
+    return conn.execute(sql).fetchall()
 
 
 def get_stocktake(conn, so_phieu):
@@ -747,7 +1004,7 @@ def get_stocktake(conn, so_phieu):
     if p is None:
         return None, []
     lines = conn.execute(
-        "SELECT ct.*, sp.TenSP, l.TenLoaiSP, d.TenDVT "
+        "SELECT ct.*, sp.TenSP, l.TenLoaiSP, d.TenDVT, d.ChoPhepThapPhan "
         "FROM CT_PHIEUKIEMKE ct "
         "JOIN SANPHAM sp ON sp.MaSP = ct.MaSP "
         "JOIN LOAISANPHAM l ON l.MaLoaiSP = sp.MaLoaiSP "
@@ -801,9 +1058,11 @@ def query_live_inventory_movements(conn, start_iso, end_iso):
     sql = """
     SELECT sp.MaSP, sp.TenSP, sp.SoLuongTon, l.TenLoaiSP, d.TenDVT,
       COALESCE((SELECT SUM(c.SoLuong) FROM CT_PHIEUMUAHANG c JOIN PHIEUMUAHANG p ON p.SoPhieuMua = c.SoPhieuMua
-                WHERE c.MaSP = sp.MaSP AND substr(p.NgayLap, 1, 10) >= :s AND substr(p.NgayLap, 1, 10) < :e), 0) AS MuaTrong,
+                WHERE c.MaSP = sp.MaSP AND p.TrangThai = 'Hoàn tất'
+                  AND substr(p.NgayLap, 1, 10) >= :s AND substr(p.NgayLap, 1, 10) < :e), 0) AS MuaTrong,
       COALESCE((SELECT SUM(c.SoLuong) FROM CT_PHIEUMUAHANG c JOIN PHIEUMUAHANG p ON p.SoPhieuMua = c.SoPhieuMua
-                WHERE c.MaSP = sp.MaSP AND substr(p.NgayLap, 1, 10) >= :e), 0) AS MuaSau,
+                WHERE c.MaSP = sp.MaSP AND p.TrangThai = 'Hoàn tất'
+                  AND substr(p.NgayLap, 1, 10) >= :e), 0) AS MuaSau,
       COALESCE((SELECT SUM(c.SoLuong) FROM CT_PHIEUBANHANG c JOIN PHIEUBANHANG p ON p.SoPhieuBan = c.SoPhieuBan
                 WHERE c.MaSP = sp.MaSP AND p.TrangThai <> 'Đã hủy'
                   AND substr(p.NgayLap, 1, 10) >= :s AND substr(p.NgayLap, 1, 10) < :e), 0) AS BanTrong,
@@ -825,19 +1084,42 @@ def get_closed_revenue_rows(conn, ma_ky):
 
 
 def query_live_sales_by_day(conn, start_iso, end_iso):
+    """Chỉ tính doanh thu cho phiếu bán hàng đã 'Hoàn tất' (loại trừ 'Chờ xử lý' và 'Đã hủy')."""
     return conn.execute(
         "SELECT substr(NgayLap, 1, 10) AS Ngay, COUNT(*) AS SoGD, SUM(TongTien) AS DoanhThu "
-        "FROM PHIEUBANHANG WHERE TrangThai <> 'Đã hủy' "
+        "FROM PHIEUBANHANG WHERE TrangThai = 'Hoàn tất' "
         "AND substr(NgayLap, 1, 10) >= ? AND substr(NgayLap, 1, 10) < ? "
         "GROUP BY Ngay ORDER BY Ngay ASC",
         (start_iso, end_iso),
     ).fetchall()
 
 
+def query_sales_status_summary(conn, start_iso, end_iso):
+    """Phân tách rõ đơn đã hoàn tất, đang chờ xác nhận và đã hủy trong kỳ."""
+    rows = conn.execute(
+        "SELECT TrangThai, COUNT(*) AS SoPhieu, COALESCE(SUM(TongTien), 0) AS TongTien "
+        "FROM PHIEUBANHANG WHERE substr(NgayLap, 1, 10) >= ? AND substr(NgayLap, 1, 10) < ? "
+        "GROUP BY TrangThai",
+        (start_iso, end_iso),
+    ).fetchall()
+    out = {
+        "Hoàn tất": {"SoPhieu": 0, "TongTien": 0.0},
+        "Chờ xử lý": {"SoPhieu": 0, "TongTien": 0.0},
+        "Đã hủy": {"SoPhieu": 0, "TongTien": 0.0},
+    }
+    for r in rows:
+        out[r["TrangThai"]] = {"SoPhieu": int(r["SoPhieu"]), "TongTien": float(r["TongTien"])}
+    return out
+
+
 def query_live_service_revenue_by_day(conn, start_iso, end_iso):
+    """Chỉ tính doanh thu thực thu từ các phiếu dịch vụ không bị hủy."""
     return conn.execute(
-        "SELECT substr(NgayThu, 1, 10) AS Ngay, COUNT(*) AS SoGD, SUM(SoTienThu) AS DoanhThu "
-        "FROM THUTIENDICHVU WHERE substr(NgayThu, 1, 10) >= ? AND substr(NgayThu, 1, 10) < ? "
+        "SELECT substr(t.NgayThu, 1, 10) AS Ngay, COUNT(*) AS SoGD, SUM(t.SoTienThu) AS DoanhThu "
+        "FROM THUTIENDICHVU t "
+        "JOIN PHIEUDICHVU p ON p.SoPhieuDV = t.SoPhieuDV "
+        "WHERE p.TrangThai <> 'Đã hủy' "
+        "AND substr(t.NgayThu, 1, 10) >= ? AND substr(t.NgayThu, 1, 10) < ? "
         "GROUP BY Ngay ORDER BY Ngay ASC",
         (start_iso, end_iso),
     ).fetchall()
@@ -852,7 +1134,7 @@ def query_top_selling_products(conn, start_iso, end_iso, limit=5):
         "JOIN SANPHAM sp ON sp.MaSP = c.MaSP "
         "JOIN LOAISANPHAM l ON l.MaLoaiSP = sp.MaLoaiSP "
         "JOIN DONVITINH d ON d.MaDVT = l.MaDVT "
-        "WHERE p.TrangThai <> 'Đã hủy' AND substr(p.NgayLap, 1, 10) >= ? AND substr(p.NgayLap, 1, 10) < ? "
+        "WHERE p.TrangThai = 'Hoàn tất' AND substr(p.NgayLap, 1, 10) >= ? AND substr(p.NgayLap, 1, 10) < ? "
         "GROUP BY sp.MaSP ORDER BY DoanhThu DESC LIMIT ?",
         (start_iso, end_iso, limit),
     ).fetchall()
@@ -894,11 +1176,18 @@ def insert_revenue_snapshot(conn, ma_ky, ngay, so_ban, dt_ban, so_dv, dt_dv):
 def query_dashboard_stats(conn, ym):
     dt_ban = conn.execute(
         "SELECT COALESCE(SUM(TongTien), 0) FROM PHIEUBANHANG "
-        "WHERE TrangThai <> 'Đã hủy' AND substr(NgayLap, 1, 7) = ?",
+        "WHERE TrangThai = 'Hoàn tất' AND substr(NgayLap, 1, 7) = ?",
+        (ym,),
+    ).fetchone()[0]
+    so_don_ban_thang = conn.execute(
+        "SELECT COUNT(*) FROM PHIEUBANHANG "
+        "WHERE TrangThai = 'Hoàn tất' AND substr(NgayLap, 1, 7) = ?",
         (ym,),
     ).fetchone()[0]
     dt_dv = conn.execute(
-        "SELECT COALESCE(SUM(SoTienThu), 0) FROM THUTIENDICHVU WHERE substr(NgayThu, 1, 7) = ?",
+        "SELECT COALESCE(SUM(t.SoTienThu), 0) FROM THUTIENDICHVU t "
+        "JOIN PHIEUDICHVU p ON p.SoPhieuDV = t.SoPhieuDV "
+        "WHERE p.TrangThai <> 'Đã hủy' AND substr(t.NgayThu, 1, 7) = ?",
         (ym,),
     ).fetchone()[0]
     don_cho = conn.execute(
@@ -906,44 +1195,157 @@ def query_dashboard_stats(conn, ym):
     ).fetchone()[0]
     dv_chua_xong = conn.execute(
         "SELECT COUNT(*) FROM PHIEUDICHVU p "
-        "WHERE EXISTS (SELECT 1 FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV AND c.TinhTrang <> 'Đã giao')"
+        "WHERE p.TrangThai <> 'Đã hủy' "
+        "AND EXISTS (SELECT 1 FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV AND c.TinhTrang <> 'Đã giao')"
     ).fetchone()[0]
     tong_sp = conn.execute(
         "SELECT COUNT(*) FROM SANPHAM WHERE TinhTrang = 'Đang kinh doanh'"
     ).fetchone()[0]
+    phieu_mua_thang = conn.execute(
+        "SELECT COUNT(*) FROM PHIEUMUAHANG WHERE TrangThai = 'Hoàn tất' AND substr(NgayLap, 1, 7) = ?",
+        (ym,),
+    ).fetchone()[0]
+    gia_tri_mua_thang = conn.execute(
+        "SELECT COALESCE(SUM(ROUND(c.SoLuong * c.DonGiaMua, 2)), 0) "
+        "FROM CT_PHIEUMUAHANG c JOIN PHIEUMUAHANG p ON p.SoPhieuMua = c.SoPhieuMua "
+        "WHERE p.TrangThai = 'Hoàn tất' AND substr(p.NgayLap, 1, 7) = ?",
+        (ym,),
+    ).fetchone()[0]
+    kk_cho_duyet = conn.execute(
+        "SELECT COUNT(*) FROM PHIEUKIEMKE WHERE TrangThaiXacNhan = 'Chờ xác nhận'"
+    ).fetchone()[0]
+    tong_gia_tri_ton = conn.execute(
+        "SELECT COALESCE(SUM(ROUND(SoLuongTon * DonGiaMua, 2)), 0) FROM SANPHAM WHERE TinhTrang = 'Đang kinh doanh'"
+    ).fetchone()[0]
     return {
         "dt_ban": dt_ban,
+        "so_don_ban_thang": so_don_ban_thang,
         "dt_dv": dt_dv,
         "don_cho": don_cho,
         "dv_chua_xong": dv_chua_xong,
         "tong_sp": tong_sp,
+        "phieu_mua_thang": phieu_mua_thang,
+        "gia_tri_mua_thang": gia_tri_mua_thang,
+        "kk_cho_duyet": kk_cho_duyet,
+        "tong_gia_tri_ton": tong_gia_tri_ton,
     }
 
 
+def query_gold_reference_prices(conn):
+    """Lấy giá mua vào / bán ra thực tế của các mã vàng miếng & nhẫn tròn 999.9 đang kinh doanh."""
+    return conn.execute(
+        "SELECT sp.MaSP, sp.TenSP, sp.DonGiaMua, sp.SoLuongTon, d.TenDVT, "
+        "ROUND(sp.DonGiaMua * (1.0 + l.PhanTramLoiNhuan), 0) AS DonGiaBan "
+        "FROM SANPHAM sp "
+        "JOIN LOAISANPHAM l ON l.MaLoaiSP = sp.MaLoaiSP "
+        "JOIN DONVITINH d ON d.MaDVT = l.MaDVT "
+        "WHERE sp.TinhTrang = 'Đang kinh doanh' AND l.MaLoaiSP IN ('LSP01', 'LSP08') "
+        "ORDER BY sp.MaSP ASC LIMIT 4"
+    ).fetchall()
+
+
 def query_customer_directory(conn, q=""):
-    """Tổng hợp lịch sử khách hàng trực tiếp từ Phiếu bán hàng và Phiếu dịch vụ (không cần bảng thừa)."""
-    sql = """
+    """Tổng hợp danh sách khách hàng từ Phiếu bán hàng và Phiếu dịch vụ kèm hỗ trợ tìm kiếm theo SĐT chuẩn hóa."""
+    q_digits = normalize_phone_digits(q)
+    phone_expr = _phone_sql("t.SoDienThoai")
+    if q:
+        if q_digits:
+            where = f"(t.TenKhachHang LIKE ? OR t.SoDienThoai LIKE ? OR {phone_expr} LIKE ?)"
+            args = (f"%{q}%", f"%{q}%", f"%{q_digits}%")
+        else:
+            where = "(t.TenKhachHang LIKE ? OR t.SoDienThoai LIKE ?)"
+            args = (f"%{q}%", f"%{q}%")
+    else:
+        where = "1=1"
+        args = ()
+
+    sql = f"""
     SELECT TenKhachHang, SoDienThoai,
            SUM(SoDonBan) AS SoDonBan,
            SUM(TongMua) AS TongMua,
            SUM(SoPhieuDV) AS SoPhieuDV,
+           SUM(TongDV) AS TongDV,
            MAX(LanCuoi) AS LanCuoi
     FROM (
         SELECT COALESCE(NULLIF(TRIM(TenKhachHang), ''), 'Khách lẻ') AS TenKhachHang,
                COALESCE(SoDienThoai, '') AS SoDienThoai,
                1 AS SoDonBan,
-               CASE WHEN TrangThai <> 'Đã hủy' THEN TongTien ELSE 0 END AS TongMua,
+               CASE WHEN TrangThai = 'Hoàn tất' THEN TongTien ELSE 0 END AS TongMua,
                0 AS SoPhieuDV,
+               0 AS TongDV,
                NgayLap AS LanCuoi
         FROM PHIEUBANHANG
         UNION ALL
-        SELECT TenKhachHang, SoDienThoai,
-               0 AS SoDonBan, 0 AS TongMua, 1 AS SoPhieuDV, NgayLap AS LanCuoi
-        FROM PHIEUDICHVU
+        SELECT p.TenKhachHang, p.SoDienThoai,
+               0 AS SoDonBan, 0 AS TongMua, 1 AS SoPhieuDV,
+               CASE WHEN p.TrangThai <> 'Đã hủy'
+                    THEN COALESCE((SELECT SUM(t.SoTienThu) FROM THUTIENDICHVU t WHERE t.SoPhieuDV = p.SoPhieuDV), 0)
+                    ELSE 0 END AS TongDV,
+               p.NgayLap AS LanCuoi
+        FROM PHIEUDICHVU p
     ) t
-    WHERE (? = '' OR t.TenKhachHang LIKE ? OR t.SoDienThoai LIKE ?)
+    WHERE {where}
     GROUP BY TenKhachHang, SoDienThoai
-    ORDER BY TongMua DESC, LanCuoi DESC
+    ORDER BY TongMua DESC, TongDV DESC, LanCuoi DESC
     """
-    like = f"%{q}%"
-    return conn.execute(sql, (q, like, like)).fetchall()
+    return conn.execute(sql, args).fetchall()
+
+
+def query_customer_history(conn, ten_kh="", sdt=""):
+    """Tra cứu toàn bộ lịch sử hoạt động của 1 khách hàng (Phiếu bán hàng & Phiếu dịch vụ liên quan)."""
+    sdt_digits = normalize_phone_digits(sdt)
+    if sdt_digits:
+        sales = conn.execute(
+            f"SELECT p.*, u.TenNV AS NguoiLap, "
+            f"(SELECT COUNT(*) FROM CT_PHIEUBANHANG c WHERE c.SoPhieuBan = p.SoPhieuBan) AS SoMatHang "
+            f"FROM PHIEUBANHANG p LEFT JOIN NGUOIDUNG u ON u.MaNV = p.MaNV_Lap "
+            f"WHERE {_phone_sql('p.SoDienThoai')} = ? "
+            f"ORDER BY p.NgayLap DESC, p.SoPhieuBan DESC",
+            (sdt_digits,),
+        ).fetchall()
+        services = conn.execute(
+            f"SELECT p.*, u.TenNV AS NguoiLap, "
+            f"(SELECT COUNT(*) FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV) AS SoDV, "
+            f"COALESCE((SELECT SUM(c.SoLuong * (c.DonGiaDichVu + c.ChiPhiRieng)) "
+            f"          FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV), 0) AS TongTien, "
+            f"COALESCE((SELECT SUM(t.SoTienThu) FROM THUTIENDICHVU t WHERE t.SoPhieuDV = p.SoPhieuDV), 0) AS DaThu, "
+            f"CASE "
+            f"  WHEN p.TrangThai = 'Đã hủy' THEN 'Đã hủy' "
+            f"  WHEN (SELECT COUNT(*) FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV) > 0 "
+            f"   AND NOT EXISTS (SELECT 1 FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV AND c.TinhTrang <> 'Đã giao') "
+            f"  THEN 'Hoàn thành' ELSE 'Chưa hoàn thành' "
+            f"END AS TinhTrang "
+            f"FROM PHIEUDICHVU p LEFT JOIN NGUOIDUNG u ON u.MaNV = p.MaNV_Lap "
+            f"WHERE {_phone_sql('p.SoDienThoai')} = ? "
+            f"ORDER BY p.NgayLap DESC, p.SoPhieuDV DESC",
+            (sdt_digits,),
+        ).fetchall()
+    else:
+        ten_clean = (ten_kh or "").strip()
+        sales = conn.execute(
+            "SELECT p.*, u.TenNV AS NguoiLap, "
+            "(SELECT COUNT(*) FROM CT_PHIEUBANHANG c WHERE c.SoPhieuBan = p.SoPhieuBan) AS SoMatHang "
+            "FROM PHIEUBANHANG p LEFT JOIN NGUOIDUNG u ON u.MaNV = p.MaNV_Lap "
+            "WHERE COALESCE(NULLIF(TRIM(p.TenKhachHang), ''), 'Khách lẻ') = ? "
+            "AND COALESCE(TRIM(p.SoDienThoai), '') = '' "
+            "ORDER BY p.NgayLap DESC, p.SoPhieuBan DESC",
+            (ten_clean,),
+        ).fetchall()
+        services = conn.execute(
+            "SELECT p.*, u.TenNV AS NguoiLap, "
+            "(SELECT COUNT(*) FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV) AS SoDV, "
+            "COALESCE((SELECT SUM(c.SoLuong * (c.DonGiaDichVu + c.ChiPhiRieng)) "
+            "          FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV), 0) AS TongTien, "
+            "COALESCE((SELECT SUM(t.SoTienThu) FROM THUTIENDICHVU t WHERE t.SoPhieuDV = p.SoPhieuDV), 0) AS DaThu, "
+            "CASE "
+            "  WHEN p.TrangThai = 'Đã hủy' THEN 'Đã hủy' "
+            "  WHEN (SELECT COUNT(*) FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV) > 0 "
+            "   AND NOT EXISTS (SELECT 1 FROM CT_PHIEUDICHVU c WHERE c.SoPhieuDV = p.SoPhieuDV AND c.TinhTrang <> 'Đã giao') "
+            "  THEN 'Hoàn thành' ELSE 'Chưa hoàn thành' "
+            "END AS TinhTrang "
+            "FROM PHIEUDICHVU p LEFT JOIN NGUOIDUNG u ON u.MaNV = p.MaNV_Lap "
+            "WHERE TRIM(p.TenKhachHang) = ? AND COALESCE(TRIM(p.SoDienThoai), '') = '' "
+            "ORDER BY p.NgayLap DESC, p.SoPhieuDV DESC",
+            (ten_clean,),
+        ).fetchall()
+    return sales, services

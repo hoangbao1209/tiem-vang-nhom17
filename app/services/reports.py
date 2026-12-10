@@ -1,5 +1,5 @@
 """Tầng Nghiệp vụ (Business Layer): Báo cáo Tồn kho, Báo cáo Doanh thu,
-Chốt kỳ & Khóa kỳ kế toán, và dữ liệu Tổng quan điều hành.
+Chốt kỳ & Khóa kỳ kế toán, Tổng quan theo vai trò và Lịch sử khách hàng.
 """
 from datetime import date, datetime
 
@@ -17,11 +17,12 @@ def _thang_truoc(thang, nam):
     return (12, nam - 1) if thang == 1 else (thang - 1, nam)
 
 
-# ------------------------------------------------------------------ TỔNG QUAN & KHÁCH HÀNG
-def lay_du_lieu_tong_quan(conn, min_ton=2):
+# ------------------------------------------------------------------ TỔNG QUAN THEO VAI TRÒ & KHÁCH HÀNG
+def lay_du_lieu_tong_quan(conn, min_ton=2, vai_tro="QuanLy"):
     today = date.today()
     ym = f"{today.year:04d}-{today.month:02d}"
     stats = repo.query_dashboard_stats(conn, ym)
+
     low_stock = repo.list_products(
         conn, tinh_trang="Đang kinh doanh", stock_filter="sap_het",
         min_ton_warning=min_ton, order_by="sp.SoLuongTon ASC, sp.MaSP ASC", limit=8,
@@ -30,41 +31,89 @@ def lay_du_lieu_tong_quan(conn, min_ton=2):
         conn, tinh_trang="Đang kinh doanh", stock_filter="het",
         order_by="sp.MaSP ASC", limit=6,
     )
-    pending_orders = repo.list_sales(conn, trang_thai="Chờ xử lý", limit=6)
-    recent_sales = repo.list_sales(conn, limit=6)
-    recent_services = repo.list_service_vouchers(conn, limit=6)
 
-    # Doanh thu 6 tháng gần nhất (phục vụ biểu đồ cột thuần CSS trên Dashboard)
-    monthly_series = []
-    for offset in range(5, -1, -1):
-        m = today.month - offset
-        y = today.year
-        while m <= 0:
-            m += 12
-            y -= 1
-        s, e = _khoang_thang(m, y)
-        ban = sum(r["DoanhThu"] for r in repo.query_live_sales_by_day(conn, s, e))
-        dv = sum(r["DoanhThu"] for r in repo.query_live_service_revenue_by_day(conn, s, e))
-        monthly_series.append({"label": f"T{m}/{str(y)[-2:]}", "ban": ban, "dv": dv, "tong": ban + dv})
-    max_rev = max((x["tong"] for x in monthly_series), default=0) or 1
-    for item in monthly_series:
-        item["pct_h"] = round(item["tong"] / max_rev * 100, 1) if item["tong"] > 0 else 4
-
-    return {
+    data = {
         "thang": today.month,
         "nam": today.year,
+        "vai_tro": vai_tro,
         **stats,
         "min_ton": min_ton,
+        "gold_rates": repo.query_gold_reference_prices(conn),
         "low_stock": list(out_of_stock) + list(low_stock),
-        "pending_orders": pending_orders,
-        "recent_sales": recent_sales,
-        "recent_services": recent_services,
-        "monthly_series": monthly_series,
+        "recent_sales": [],
+        "recent_services": [],
+        "recent_purchases": [],
+        "recent_stocktakes": [],
+        "monthly_series": [],
+        "chart_max": 1,
     }
+
+    if vai_tro in ("QuanLy", "NhanVienBanHang"):
+        data["recent_sales"] = repo.list_sales(conn, limit=6)
+        data["recent_services"] = repo.list_service_vouchers(conn, limit=6)
+
+    if vai_tro in ("QuanLy", "NhanVienKho"):
+        data["recent_purchases"] = repo.list_purchases(conn, limit=6)
+        data["recent_stocktakes"] = repo.list_stocktakes(conn, limit=5)
+
+    if vai_tro == "QuanLy":
+        monthly_series = []
+        for offset in range(5, -1, -1):
+            m = today.month - offset
+            y = today.year
+            while m <= 0:
+                m += 12
+                y -= 1
+            s, e = _khoang_thang(m, y)
+            ban = sum(r["DoanhThu"] for r in repo.query_live_sales_by_day(conn, s, e))
+            dv = sum(r["DoanhThu"] for r in repo.query_live_service_revenue_by_day(conn, s, e))
+            monthly_series.append({"label": f"T{m}/{str(y)[-2:]}", "ban": ban, "dv": dv, "tong": ban + dv})
+        max_rev = max((x["tong"] for x in monthly_series), default=0) or 1
+        # Làm tròn trục Y đẹp (bội số 10 triệu nếu >= 10tr, hoặc 1 triệu)
+        if max_rev >= 10_000_000:
+            step = 10_000_000
+            chart_max = ((int(max_rev) // step) + 1) * step
+        elif max_rev >= 1_000_000:
+            step = 1_000_000
+            chart_max = ((int(max_rev) // step) + 1) * step
+        else:
+            chart_max = max(max_rev, 1_000_000)
+        for item in monthly_series:
+            item["pct_h"] = round(item["tong"] / chart_max * 100, 1) if item["tong"] > 0 else 0
+            item["ban_pct"] = round(item["ban"] / chart_max * 100, 1) if item["ban"] > 0 else 0
+            item["dv_pct"] = round(item["dv"] / chart_max * 100, 1) if item["dv"] > 0 else 0
+        data["monthly_series"] = monthly_series
+        data["chart_max"] = chart_max
+
+    return data
 
 
 def lay_danh_sach_khach_hang(conn, q=""):
     return repo.query_customer_directory(conn, q=q)
+
+
+def lay_lich_su_khach_hang(conn, ten_kh="", sdt=""):
+    sales, services = repo.query_customer_history(conn, ten_kh=ten_kh, sdt=sdt)
+    tong_mua = sum(r["TongTien"] for r in sales if r["TrangThai"] == "Hoàn tất")
+    tong_dv_thu = sum(r["DaThu"] for r in services if r["TinhTrang"] != "Đã hủy")
+    ten_hien_thi = (ten_kh or "").strip()
+    if not ten_hien_thi:
+        if sales:
+            ten_hien_thi = sales[0]["TenKhachHang"] or "Khách lẻ"
+        elif services:
+            ten_hien_thi = services[0]["TenKhachHang"]
+        else:
+            ten_hien_thi = "Khách hàng"
+    return {
+        "ten_kh": ten_hien_thi,
+        "sdt": (sdt or "").strip(),
+        "sales": sales,
+        "services": services,
+        "tong_mua": tong_mua,
+        "tong_dv_thu": tong_dv_thu,
+        "so_don_hoan_tat": sum(1 for r in sales if r["TrangThai"] == "Hoàn tất"),
+        "so_phieu_dv": len(services),
+    }
 
 
 # ------------------------------------------------------------------ BÁO CÁO TỒN KHO
@@ -122,6 +171,7 @@ def bao_cao_doanh_thu(conn, thang, nam):
         d["TyLe"] = round((d["DoanhThu"] / tong_dv * 100.0), 2) if tong_dv > 0 else 0
 
     top = repo.query_top_selling_products(conn, s, e, limit=5)
+    status_summary = repo.query_sales_status_summary(conn, s, e)
 
     return {
         "sale_days": sale_days,
@@ -130,6 +180,7 @@ def bao_cao_doanh_thu(conn, thang, nam):
         "tong_dv": tong_dv,
         "tong_chung": round(tong_ban + tong_dv, 2),
         "top": top,
+        "status_summary": status_summary,
         "ky": ky,
     }
 
@@ -141,7 +192,6 @@ def chot_ky_bao_cao(conn, thang, nam, ma_nv, ghi_chu=None):
         raise BusinessError(f"Kỳ tháng {thang:02d}/{nam} hiện đã ở trạng thái “{existing['TrangThai']}”.")
 
     ton_rows, _ = bao_cao_ton_kho(conn, thang, nam)
-    # Kiểm tra nối kỳ nếu kỳ trước đã chốt
     prev_m, prev_y = _thang_truoc(thang, nam)
     prev_ky = repo.get_period(conn, prev_m, prev_y)
     prev_map = {}

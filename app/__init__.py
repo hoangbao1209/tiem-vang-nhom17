@@ -1,4 +1,4 @@
-"""Application Factory – Khởi tạo ứng dụng Flask theo kiến trúc 3 lớp."""
+"""Application Factory – Khởi tạo ứng dụng Flask SevenTeen Jewellers theo kiến trúc 3 lớp."""
 import os
 
 from flask import Flask, render_template
@@ -20,10 +20,8 @@ def create_app(config_class=Config):
     register_template_helpers(app)
 
     from .auth import bp as auth_bp
-    from .blueprints.shop import bp as shop_bp
     from .blueprints.admin import bp as admin_bp
 
-    app.register_blueprint(shop_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp)
 
@@ -32,7 +30,7 @@ def create_app(config_class=Config):
         return render_template(
             "error.html",
             code=403,
-            message="Bạn không có quyền thực hiện chức năng này. Vui lòng liên hệ Quản lý cửa hàng.",
+            message="Bạn không có quyền truy cập chức năng này theo phân quyền tài khoản hiện tại.",
         ), 403
 
     @app.errorhandler(404)

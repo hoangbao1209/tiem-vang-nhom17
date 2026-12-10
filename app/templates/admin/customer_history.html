@@ -1,0 +1,128 @@
+{% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Lịch sử hoạt động: {{ ten_kh }}</h1>
+    <div class="page-subtitle">
+      Số điện thoại: <strong>{{ sdt or 'Khách lẻ (chưa lưu SĐT)' }}</strong> — Toàn bộ phiếu bán hàng và phiếu dịch vụ liên quan
+    </div>
+  </div>
+  <a class="btn btn-outline" href="{{ url_for('admin.customers_admin') }}">Quay lại danh sách khách hàng</a>
+</div>
+
+<div class="ledger-strip">
+  <div class="ledger-metric">
+    <div class="kpi-label">Phiếu bán hàng hoàn tất</div>
+    <div class="kpi-value">{{ so_don_hoan_tat }} phiếu</div>
+    <div class="kpi-hint">Tổng {{ sales|length }} chứng từ bán hàng</div>
+  </div>
+  <div class="ledger-metric">
+    <div class="kpi-label">Tổng giá trị đã mua</div>
+    <div class="kpi-value accent-gold">{{ tong_mua|vnd }}</div>
+    <div class="kpi-hint">Không tính phiếu đã hủy hoặc chưa hoàn tất</div>
+  </div>
+  <div class="ledger-metric">
+    <div class="kpi-label">Phiếu dịch vụ đã lập</div>
+    <div class="kpi-value">{{ so_phieu_dv }} phiếu</div>
+    <div class="kpi-hint">Gia công, bảo dưỡng, chỉnh sửa trang sức</div>
+  </div>
+  <div class="ledger-metric">
+    <div class="kpi-label">Tổng thực thu dịch vụ</div>
+    <div class="kpi-value accent-emerald">{{ tong_dv_thu|vnd }}</div>
+    <div class="kpi-hint">Từ các phiếu thu dịch vụ hợp lệ</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span class="card-title-left">{{ icon('receipt') }} Lịch sử Phiếu bán hàng ({{ sales|length }})</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>STT</th>
+          <th>Số phiếu</th>
+          <th>Ngày lập</th>
+          <th>Thanh toán</th>
+          <th>Nhân viên</th>
+          <th class="text-center">Mặt hàng</th>
+          <th>Trạng thái</th>
+          <th class="text-right">Tổng tiền</th>
+          <th class="text-right">Chi tiết</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in sales %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td><strong>{{ s.SoPhieuBan }}</strong></td>
+            <td>{{ s.NgayLap|date }}</td>
+            <td>{{ s.PhuongThucThanhToan }}</td>
+            <td>{{ s.NguoiLap or '—' }}</td>
+            <td class="text-center">{{ s.SoMatHang }}</td>
+            <td>
+              <span class="badge {{ 'badge-success' if s.TrangThai == 'Hoàn tất' else ('badge-danger' if s.TrangThai == 'Đã hủy' else 'badge-warning') }}">
+                {{ s.TrangThai }}
+              </span>
+            </td>
+            <td class="text-right" style="font-weight:600;color:var(--gold);">{{ s.TongTien|vnd }}</td>
+            <td class="text-right">
+              <a class="btn btn-outline btn-sm" href="{{ url_for('admin.sale_detail', so_phieu=s.SoPhieuBan) }}">Xem phiếu</a>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="9" class="text-center">Khách hàng chưa có phiếu bán hàng nào.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span class="card-title-left">{{ icon('wrench') }} Lịch sử Phiếu dịch vụ ({{ services|length }})</span>
+  </div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>STT</th>
+          <th>Số phiếu</th>
+          <th>Ngày lập</th>
+          <th>Nhân viên tiếp nhận</th>
+          <th class="text-center">Số dịch vụ</th>
+          <th class="text-right">Tổng tiền</th>
+          <th class="text-right">Đã thực thu</th>
+          <th>Tình trạng</th>
+          <th class="text-right">Chi tiết</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for sv in services %}
+          <tr>
+            <td>{{ loop.index }}</td>
+            <td><strong>{{ sv.SoPhieuDV }}</strong></td>
+            <td>{{ sv.NgayLap|date }}</td>
+            <td>{{ sv.NguoiLap or '—' }}</td>
+            <td class="text-center">{{ sv.SoDV }}</td>
+            <td class="text-right" style="font-weight:600;">{{ sv.TongTien|vnd }}</td>
+            <td class="text-right" style="color:var(--emerald);font-weight:600;">{{ sv.DaThu|vnd }}</td>
+            <td>
+              <span class="badge {{ 'badge-success' if sv.TinhTrang == 'Hoàn thành' else ('badge-danger' if sv.TinhTrang == 'Đã hủy' else 'badge-warning') }}">
+                {{ sv.TinhTrang }}
+              </span>
+            </td>
+            <td class="text-right">
+              <a class="btn btn-outline btn-sm" href="{{ url_for('admin.service_detail', so_phieu=sv.SoPhieuDV) }}">Xem phiếu</a>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="9" class="text-center">Khách hàng chưa có phiếu dịch vụ nào.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,19 +1,20 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Lập Phiếu dịch vụ</h1>
-    <div class="page-subtitle">Tiếp nhận yêu cầu gia công/chăm sóc trang sức. Tỷ lệ trả trước tối thiểu hiện hành: <strong>{{ ti_le_tra_truoc }}%</strong> thành tiền mỗi hạng mục.</div>
+    <h1>{{ 'Chỉnh sửa Phiếu dịch vụ ' ~ edit_voucher.SoPhieuDV if edit_voucher else 'Lập Phiếu dịch vụ' }}</h1>
+    <div class="page-subtitle">Tỷ lệ trả trước tối thiểu áp dụng: <strong>{{ ti_le_tra_truoc }}%</strong> thành tiền từng hạng mục</div>
   </div>
-  <a class="btn btn-outline" href="{{ url_for('admin.services_vouchers') }}">← Danh sách phiếu dịch vụ</a>
+  <a class="btn btn-outline" href="{{ url_for('admin.service_detail', so_phieu=edit_voucher.SoPhieuDV) if edit_voucher else url_for('admin.services_vouchers') }}">Quay lại</a>
 </div>
 
 <form method="post" class="card">
   <div class="form-grid">
     <div class="form-group">
-      <label>Chọn nhanh khách quen (tùy chọn)</label>
+      <label for="quick-customer-select">Chọn nhanh khách quen</label>
       <select id="quick-customer-select">
-        <option value="">-- Nhập khách mới hoặc chọn khách cũ --</option>
+        <option value="">Nhập mới hoặc chọn khách đã giao dịch</option>
         {% for c in customers %}
           <option value="{{ loop.index }}" data-ten="{{ c.TenKhachHang }}" data-sdt="{{ c.SoDienThoai or '' }}">
             {{ c.TenKhachHang }}{% if c.SoDienThoai %} ({{ c.SoDienThoai }}){% endif %}
@@ -22,29 +23,31 @@
       </select>
     </div>
     <div class="form-group">
-      <label>Họ tên khách hàng <span class="req">*</span></label>
-      <input type="text" name="TenKH" required placeholder="Nguyễn Văn A">
+      <label for="sv-customer-name">Họ tên khách hàng <span class="req">*</span></label>
+      <input type="text" id="sv-customer-name" name="TenKH" value="{{ edit_voucher.TenKhachHang if edit_voucher else '' }}" required placeholder="Nguyễn Văn A">
     </div>
     <div class="form-group">
-      <label>Số điện thoại <span class="req">*</span></label>
-      <input type="text" name="SoDienThoai" required placeholder="0901234567">
+      <label for="sv-customer-phone">Số điện thoại <span class="req">*</span></label>
+      <input type="tel" id="sv-customer-phone" name="SoDienThoai" value="{{ edit_voucher.SoDienThoai if edit_voucher else '' }}" required placeholder="0901234567">
     </div>
     <div class="form-group">
-      <label>Ngày lập phiếu <span class="req">*</span></label>
-      <input type="date" name="NgayLap" value="{{ today }}" max="{{ today }}" required>
+      <label for="sv-date">Ngày lập phiếu <span class="req">*</span></label>
+      <input type="date" id="sv-date" name="NgayLap" value="{{ edit_voucher.NgayLap[:10] if edit_voucher else today }}" max="{{ today }}" required>
     </div>
     <div class="form-group">
-      <label>Hình thức thu tiền trả trước</label>
-      <select name="HinhThucThanhToan">
-        <option value="Tiền mặt">Tiền mặt</option>
-        <option value="Chuyển khoản">Chuyển khoản</option>
+      <label for="sv-method">Hình thức thu tiền trả trước <span class="req">*</span></label>
+      <select id="sv-method" name="HinhThucThanhToan" required>
+        <option value="Tiền mặt" {{ 'selected' if edit_hinh_thuc == 'Tiền mặt' else '' }}>Tiền mặt</option>
+        <option value="Chuyển khoản" {{ 'selected' if edit_hinh_thuc == 'Chuyển khoản' else '' }}>Chuyển khoản</option>
       </select>
     </div>
   </div>
 
   <div class="card-title" style="margin-top:16px;">
-    <span>Chi tiết các hạng mục dịch vụ</span>
-    <button type="button" class="btn btn-outline btn-sm" onclick="addVoucherRow('service-items-body','service-row-tpl')">+ Thêm dịch vụ</button>
+    <span>Chi tiết hạng mục dịch vụ</span>
+    <button type="button" class="btn btn-outline btn-sm" onclick="addVoucherRow('service-items-body','service-row-tpl')">
+      {{ icon('plus', 'icon-sm') }} Thêm dịch vụ
+    </button>
   </div>
 
   <div class="table-wrap">
@@ -65,36 +68,67 @@
         </tr>
       </thead>
       <tbody id="service-items-body" data-ratio="{{ ti_le_tra_truoc }}">
-        <tr>
-          <td>
-            <select name="MaDichVu" required>
-              <option value="">-- Chọn dịch vụ --</option>
-              {% for sv in service_types %}
-                <option value="{{ sv.MaDichVu }}" data-dongia="{{ sv.DonGiaCoBan|plain }}">
-                  {{ sv.MaDichVu }} – {{ sv.TenDichVu }} ({{ sv.DonGiaCoBan|vnd }})
-                </option>
-              {% endfor %}
-            </select>
-          </td>
-          <td class="text-right cell-dgdv">0 ₫</td>
-          <td><input type="number" name="ChiPhiRieng" value="0" min="0" step="1"></td>
-          <td class="text-right cell-dgdt">0 ₫</td>
-          <td><input type="number" name="SoLuong" value="1" min="1" step="1" required></td>
-          <td class="text-right cell-thanhtien" style="font-weight:700;">0 ₫</td>
-          <td>
-            <input type="number" name="TraTruoc" value="0" min="0" step="1" required>
-            <small class="cell-min-hint" style="display:block;color:var(--slate-500);font-size:0.73rem;margin-top:3px;"></small>
-          </td>
-          <td class="text-right cell-conlai">0 ₫</td>
-          <td><input type="date" name="NgayGiaoDuKien" value="{{ today }}" min="{{ today }}" required></td>
-          <td><input type="text" name="GhiChu" placeholder="VD: Nhẫn 18K..."></td>
-          <td><button type="button" class="btn btn-danger btn-sm" onclick="removeVoucherRow(this)">✕</button></td>
-        </tr>
+        {% if edit_lines %}
+          {% for ln in edit_lines %}
+            <tr>
+              <td>
+                <select name="MaDichVu" required>
+                  <option value="">Chọn dịch vụ</option>
+                  {% for sv in service_types %}
+                    {% set dg_sv = (ln.DonGiaDichVu if ln.MaDichVu == sv.MaDichVu else sv.DonGiaCoBan) %}
+                    <option value="{{ sv.MaDichVu }}" data-dongia="{{ dg_sv|plain }}" {{ 'selected' if ln.MaDichVu == sv.MaDichVu else '' }}>
+                      {{ sv.MaDichVu }} – {{ sv.TenDichVu }} ({{ dg_sv|vnd }})
+                    </option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td class="text-right cell-dgdv">{{ ln.DonGiaDichVu|vnd }}</td>
+              <td><input type="number" name="ChiPhiRieng" value="{{ ln.ChiPhiRieng|plain }}" min="0" step="1"></td>
+              <td class="text-right cell-dgdt">{{ ln.DonGiaDuocTinh|vnd }}</td>
+              <td><input type="number" name="SoLuong" value="{{ ln.SoLuong }}" min="1" step="1" required></td>
+              <td class="text-right cell-thanhtien" style="font-weight:600;">{{ ln.ThanhTien|vnd }}</td>
+              <td>
+                <input type="number" name="TraTruoc" value="{{ ln.TraTruoc|plain }}" min="0" step="1" data-touched="1" required>
+                <small class="cell-min-hint" style="display:block;color:var(--text-muted);font-size:0.73rem;margin-top:3px;"></small>
+              </td>
+              <td class="text-right cell-conlai">{{ ln.ConLai|vnd }}</td>
+              <td><input type="date" name="NgayGiaoDuKien" value="{{ ln.NgayGiaoDuKien[:10] }}" required></td>
+              <td><input type="text" name="GhiChu" value="{{ ln.GhiChu or '' }}" placeholder="Ghi chú"></td>
+              <td><button type="button" class="btn btn-danger btn-sm" onclick="removeVoucherRow(this)" aria-label="Xóa dòng">✕</button></td>
+            </tr>
+          {% endfor %}
+        {% else %}
+          <tr>
+            <td>
+              <select name="MaDichVu" required>
+                <option value="">Chọn dịch vụ</option>
+                {% for sv in service_types %}
+                  <option value="{{ sv.MaDichVu }}" data-dongia="{{ sv.DonGiaCoBan|plain }}">
+                    {{ sv.MaDichVu }} – {{ sv.TenDichVu }} ({{ sv.DonGiaCoBan|vnd }})
+                  </option>
+                {% endfor %}
+              </select>
+            </td>
+            <td class="text-right cell-dgdv">0 ₫</td>
+            <td><input type="number" name="ChiPhiRieng" value="0" min="0" step="1"></td>
+            <td class="text-right cell-dgdt">0 ₫</td>
+            <td><input type="number" name="SoLuong" value="1" min="1" step="1" required></td>
+            <td class="text-right cell-thanhtien" style="font-weight:600;">0 ₫</td>
+            <td>
+              <input type="number" name="TraTruoc" value="0" min="0" step="1" required>
+              <small class="cell-min-hint" style="display:block;color:var(--text-muted);font-size:0.73rem;margin-top:3px;"></small>
+            </td>
+            <td class="text-right cell-conlai">0 ₫</td>
+            <td><input type="date" name="NgayGiaoDuKien" value="{{ today }}" min="{{ today }}" required></td>
+            <td><input type="text" name="GhiChu" placeholder="Nhẫn 18K..."></td>
+            <td><button type="button" class="btn btn-danger btn-sm" onclick="removeVoucherRow(this)" aria-label="Xóa dòng">✕</button></td>
+          </tr>
+        {% endif %}
       </tbody>
       <tfoot>
         <tr>
           <th colspan="5" class="text-right">Tổng cộng:</th>
-          <th class="text-right" id="voucher-total" style="color:var(--gold-600);font-size:1.1rem;">0 ₫</th>
+          <th class="text-right" id="voucher-total" style="color:var(--gold);font-size:1.05rem;">0 ₫</th>
           <th class="text-right" id="voucher-prepaid">0 ₫</th>
           <th class="text-right" id="voucher-remain">0 ₫</th>
           <th colspan="3"></th>
@@ -104,8 +138,8 @@
   </div>
 
   <div style="margin-top:20px;display:flex;justify-content:flex-end;gap:10px;">
-    <a class="btn btn-outline" href="{{ url_for('admin.services_vouchers') }}">Hủy bỏ</a>
-    <button type="submit" class="btn btn-primary">Xác nhận &amp; Lưu phiếu dịch vụ</button>
+    <a class="btn btn-outline" href="{{ url_for('admin.service_detail', so_phieu=edit_voucher.SoPhieuDV) if edit_voucher else url_for('admin.services_vouchers') }}">Hủy bỏ</a>
+    <button type="submit" class="btn btn-primary">{{ 'Lưu thay đổi phiếu dịch vụ' if edit_voucher else 'Xác nhận & Lưu phiếu dịch vụ' }}</button>
   </div>
 </form>
 
@@ -113,7 +147,7 @@
   <tr>
     <td>
       <select name="MaDichVu" required>
-        <option value="">-- Chọn dịch vụ --</option>
+        <option value="">Chọn dịch vụ</option>
         {% for sv in service_types %}
           <option value="{{ sv.MaDichVu }}" data-dongia="{{ sv.DonGiaCoBan|plain }}">
             {{ sv.MaDichVu }} – {{ sv.TenDichVu }} ({{ sv.DonGiaCoBan|vnd }})
@@ -125,15 +159,15 @@
     <td><input type="number" name="ChiPhiRieng" value="0" min="0" step="1"></td>
     <td class="text-right cell-dgdt">0 ₫</td>
     <td><input type="number" name="SoLuong" value="1" min="1" step="1" required></td>
-    <td class="text-right cell-thanhtien" style="font-weight:700;">0 ₫</td>
+    <td class="text-right cell-thanhtien" style="font-weight:600;">0 ₫</td>
     <td>
       <input type="number" name="TraTruoc" value="0" min="0" step="1" required>
-      <small class="cell-min-hint" style="display:block;color:var(--slate-500);font-size:0.73rem;margin-top:3px;"></small>
+      <small class="cell-min-hint" style="display:block;color:var(--text-muted);font-size:0.73rem;margin-top:3px;"></small>
     </td>
     <td class="text-right cell-conlai">0 ₫</td>
-    <td><input type="date" name="NgayGiaoDuKien" value="{{ today }}" min="{{ today }}" required></td>
-    <td><input type="text" name="GhiChu" placeholder="Ghi chú..."></td>
-    <td><button type="button" class="btn btn-danger btn-sm" onclick="removeVoucherRow(this)">✕</button></td>
+    <td><input type="date" name="NgayGiaoDuKien" value="{{ today }}" required></td>
+    <td><input type="text" name="GhiChu" placeholder="Ghi chú"></td>
+    <td><button type="button" class="btn btn-danger btn-sm" onclick="removeVoucherRow(this)" aria-label="Xóa dòng">✕</button></td>
   </tr>
 </template>
 {% endblock %}

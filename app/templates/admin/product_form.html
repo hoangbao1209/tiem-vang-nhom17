@@ -3,25 +3,25 @@
 <div class="page-header">
   <div>
     <h1>{{ 'Cập nhật sản phẩm ' ~ sp.MaSP if sp else 'Thêm sản phẩm mới' }}</h1>
-    <div class="page-subtitle">Mã sản phẩm là duy nhất. Trạng thái mặc định khi thêm mới là Đang kinh doanh.</div>
+    <div class="page-subtitle">Các trường có dấu (*) là bắt buộc; đơn vị tính và % lợi nhuận kế thừa theo loại sản phẩm</div>
   </div>
-  <a class="btn btn-outline" href="{{ url_for('admin.products_admin') }}">← Danh sách sản phẩm</a>
+  <a class="btn btn-outline" href="{{ url_for('admin.products_admin') }}">Danh sách sản phẩm</a>
 </div>
 
 <form method="post" enctype="multipart/form-data" class="card" style="max-width:860px;">
   <div class="form-grid">
     <div class="form-group">
-      <label>Mã sản phẩm {{ '(không thể đổi)' if sp else '(tự sinh nếu để trống)' }}</label>
-      <input type="text" name="MaSP" value="{{ sp.MaSP if sp else '' }}" {{ 'readonly' if sp else '' }} placeholder="VD: SP020">
+      <label for="sp-code">Mã sản phẩm {{ '(không đổi)' if sp else '(tự sinh nếu bỏ trống)' }}</label>
+      <input type="text" id="sp-code" name="MaSP" value="{{ sp.MaSP if sp else '' }}" {{ 'readonly' if sp else '' }} placeholder="SP020">
     </div>
     <div class="form-group">
-      <label>Tên sản phẩm <span class="req">*</span></label>
-      <input type="text" name="TenSP" value="{{ sp.TenSP if sp else '' }}" required placeholder="VD: Nhẫn vàng 18K đính đá CZ...">
+      <label for="sp-name">Tên sản phẩm <span class="req">*</span></label>
+      <input type="text" id="sp-name" name="TenSP" value="{{ sp.TenSP if sp else '' }}" required placeholder="Nhẫn vàng 18K đính đá CZ">
     </div>
     <div class="form-group">
-      <label>Loại sản phẩm <span class="req">*</span></label>
-      <select name="MaLoaiSP" required>
-        <option value="">-- Chọn loại sản phẩm --</option>
+      <label for="sp-cat">Loại sản phẩm <span class="req">*</span></label>
+      <select id="sp-cat" name="MaLoaiSP" required>
+        <option value="">Chọn loại sản phẩm</option>
         {% for c in categories %}
           <option value="{{ c.MaLoaiSP }}" {{ 'selected' if sp and sp.MaLoaiSP == c.MaLoaiSP else '' }}>
             {{ c.TenLoaiSP }} (ĐVT: {{ c.TenDVT }} — Lợi nhuận: {{ c.PhanTramLoiNhuan|pct }})
@@ -30,57 +30,50 @@
       </select>
     </div>
     <div class="form-group">
-      <label>Đơn giá mua hiện hành (₫) <span class="req">*</span></label>
-      <input type="number" name="DonGiaMua" value="{{ sp.DonGiaMua|plain if sp else 0 }}" min="0" step="1" required>
+      <label for="sp-price">Đơn giá mua hiện hành (₫) <span class="req">*</span></label>
+      <input type="number" id="sp-price" name="DonGiaMua" value="{{ sp.DonGiaMua|plain if sp else 0 }}" min="0" step="1" required>
     </div>
     <div class="form-group">
-      <label>Chất liệu</label>
-      <input type="text" name="ChatLieu" value="{{ sp.ChatLieu if sp and sp.ChatLieu else '' }}" placeholder="Vàng 999.9, Vàng 18K, Bạc Ý 925...">
+      <label for="sp-mat">Chất liệu</label>
+      <input type="text" id="sp-mat" name="ChatLieu" value="{{ sp.ChatLieu if sp and sp.ChatLieu else '' }}" placeholder="Vàng 999.9, Vàng 18K, Bạc Ý 925">
     </div>
     <div class="form-group">
-      <label>Hàm lượng / Tuổi vàng</label>
-      <input type="text" name="TuoiVang" value="{{ sp.TuoiVang if sp and sp.TuoiVang else '' }}" placeholder="24K (99.99%), 18K (75%), S925...">
+      <label for="sp-karat">Tuổi vàng / Tiêu chuẩn</label>
+      <input type="text" id="sp-karat" name="TuoiVang" value="{{ sp.TuoiVang if sp and sp.TuoiVang else '' }}" placeholder="24K (99.99%), 18K (75%)">
     </div>
     <div class="form-group">
-      <label>Trọng lượng tham khảo</label>
-      <input type="text" name="TrongLuong" value="{{ sp.TrongLuong if sp and sp.TrongLuong else '' }}" placeholder="1 chỉ (3.75g), 0.62 carat...">
+      <label for="sp-weight">Trọng lượng tham khảo</label>
+      <input type="text" id="sp-weight" name="TrongLuong" value="{{ sp.TrongLuong if sp and sp.TrongLuong else '' }}" placeholder="1 chỉ (3.75g), 0.62 carat">
     </div>
     <div class="form-group">
-      <label>Tình trạng kinh doanh</label>
-      <select name="TinhTrang">
+      <label for="sp-status">Tình trạng kinh doanh <span class="req">*</span></label>
+      <select id="sp-status" name="TinhTrang" required>
         <option value="Đang kinh doanh" {{ 'selected' if not sp or sp.TinhTrang == 'Đang kinh doanh' else '' }}>Đang kinh doanh</option>
         <option value="Ngừng kinh doanh" {{ 'selected' if sp and sp.TinhTrang == 'Ngừng kinh doanh' else '' }}>Ngừng kinh doanh</option>
       </select>
     </div>
     <div class="form-group">
-      <label>Hình minh họa có sẵn</label>
-      <select name="HinhAnhChon">
+      <label for="sp-img-select">Hình ảnh mẫu có sẵn</label>
+      <select id="sp-img-select" name="HinhAnhChon">
         {% for path, label in stock_images %}
           <option value="{{ path }}" {{ 'selected' if sp and sp.HinhAnh == path else '' }}>{{ label }}</option>
         {% endfor %}
       </select>
     </div>
     <div class="form-group">
-      <label>Hoặc tải ảnh từ máy (png, jpg, webp)</label>
-      <input type="file" name="HinhAnhFile" accept=".png,.jpg,.jpeg,.gif,.webp">
+      <label for="sp-img-file">Tải ảnh từ máy (png, jpg, webp)</label>
+      <input type="file" id="sp-img-file" name="HinhAnhFile" accept=".png,.jpg,.jpeg,.gif,.webp">
     </div>
   </div>
 
   <div class="form-group">
-    <label>Chính sách bảo hành &amp; thu đổi</label>
-    <input type="text" name="BaoHanh" value="{{ sp.BaoHanh if sp and sp.BaoHanh else '' }}" placeholder="Làm sạch siêu âm &amp; đánh bóng miễn phí trọn đời">
+    <label for="sp-warranty">Chính sách bảo hành &amp; thu đổi</label>
+    <input type="text" id="sp-warranty" name="BaoHanh" value="{{ sp.BaoHanh if sp and sp.BaoHanh else '' }}" placeholder="Làm sạch siêu âm &amp; đánh bóng miễn phí trọn đời">
   </div>
 
   <div class="form-group">
-    <label>Mô tả chi tiết sản phẩm</label>
-    <textarea name="MoTa" rows="3" placeholder="Kiểu dáng, giấy kiểm định, gợi ý đeo và bảo quản...">{{ sp.MoTa if sp and sp.MoTa else '' }}</textarea>
-  </div>
-
-  <div class="form-group">
-    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-      <input type="checkbox" name="HienThi" value="1" {{ 'checked' if not sp or sp.HienThi else '' }} style="width:auto;">
-      Hiển thị sản phẩm trên trang bán hàng cho khách (áp dụng khi Đang kinh doanh)
-    </label>
+    <label for="sp-desc">Mô tả quy cách sản phẩm</label>
+    <textarea id="sp-desc" name="MoTa" rows="3" placeholder="Kiểu dáng, chứng thư kiểm định, thông số chi tiết">{{ sp.MoTa if sp and sp.MoTa else '' }}</textarea>
   </div>
 
   <div style="display:flex;gap:10px;margin-top:8px;">

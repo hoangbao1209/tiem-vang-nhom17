@@ -1,26 +1,35 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header">
   <div>
     <h1>Lập Phiếu kiểm kê kho</h1>
-    <div class="page-subtitle">Hệ thống chụp số lượng tồn hiện tại để đối chiếu. Nếu tồn thực tế khác tồn hệ thống, bắt buộc ghi rõ lý do chênh lệch.</div>
+    <div class="page-subtitle">
+      Hệ thống tính đúng tồn kho sổ sách tại cuối ngày kiểm kê <strong id="stocktake-date-label">{{ ngay_kiem_ke|date }}</strong>.
+      Bắt buộc nhập lý do nếu tồn thực tế khác tồn hệ thống.
+    </div>
   </div>
-  <a class="btn btn-outline" href="{{ url_for('admin.stocktakes') }}">← Danh sách phiếu kiểm kê</a>
+  <a class="btn btn-outline" href="{{ url_for('admin.stocktakes') }}">Danh sách phiếu kiểm kê</a>
+</div>
+
+<div id="stocktake-lock-alert" class="alert alert-error" style="display:{{ 'flex' if period_locked else 'none' }};">
+  <span>Kỳ kế toán của ngày {{ ngay_kiem_ke|date }} đã khóa sổ — không thể lưu phiếu kiểm kê trong kỳ này.</span>
 </div>
 
 <form method="post" class="card">
   <div class="form-grid" style="margin-bottom:16px;">
     <div class="form-group">
-      <label>Ngày kiểm kê <span class="req">*</span></label>
-      <input type="date" name="NgayKiemKe" value="{{ today }}" max="{{ today }}" required>
+      <label for="stocktake-date-input">Ngày kiểm kê <span class="req">*</span></label>
+      <input type="date" id="stocktake-date-input" name="NgayKiemKe" value="{{ ngay_kiem_ke }}" max="{{ today }}" required>
+      <span class="form-hint">Khi chọn ngày quá khứ, cột Tồn hệ thống tự động tải lại đúng số tồn tại ngày đó</span>
     </div>
     <div class="form-group">
       <label>Người thực hiện kiểm kê</label>
       <input type="text" value="{{ g.user.MaNV }} – {{ g.user.TenNV }}" readonly>
     </div>
     <div class="form-group">
-      <label>Ghi chú đợt kiểm kê</label>
-      <input type="text" name="GhiChu" placeholder="VD: Kiểm kê định kỳ cuối tháng...">
+      <label for="stocktake-note">Ghi chú đợt kiểm kê</label>
+      <input type="text" id="stocktake-note" name="GhiChu" placeholder="Kiểm kê định kỳ cuối tháng">
     </div>
   </div>
 
@@ -38,15 +47,15 @@
           <th>Sản phẩm</th>
           <th>Loại SP</th>
           <th>ĐVT</th>
-          <th class="text-center">Tồn hệ thống</th>
+          <th class="text-center">Tồn hệ thống (tại ngày)</th>
           <th style="width:130px;">Tồn thực tế <span class="req">*</span></th>
           <th class="text-center">Chênh lệch</th>
-          <th style="min-width:230px;">Lý do chênh lệch (bắt buộc nếu ≠ 0)</th>
+          <th style="min-width:220px;">Lý do chênh lệch (bắt buộc nếu ≠ 0)</th>
         </tr>
       </thead>
-      <tbody id="stocktake-items-body">
+      <tbody id="stocktake-items-body" data-api="{{ url_for('admin.stocktake_stock_as_of') }}">
         {% for p in products %}
-          <tr data-ton="{{ p.SoLuongTon|qty }}">
+          <tr data-masp="{{ p.MaSP }}" data-ton="{{ p.TonTaiNgay|qty }}" data-decimal="{{ p.ChoPhepThapPhan }}" data-dvt="{{ p.TenDVT }}">
             <td>{{ loop.index }}</td>
             <td><strong>{{ p.MaSP }}</strong></td>
             <td>
@@ -58,9 +67,10 @@
             </td>
             <td>{{ p.TenLoaiSP }}</td>
             <td>{{ p.TenDVT }}</td>
-            <td class="text-center"><strong>{{ p.SoLuongTon|qty }}</strong></td>
+            <td class="text-center"><strong class="cell-sys-ton">{{ p.TonTaiNgay|qty }}</strong></td>
             <td>
-              <input type="number" name="TonThucTe" value="{{ p.SoLuongTon|qty }}" min="0" step="any" required>
+              <input type="number" name="TonThucTe" value="{{ p.TonTaiNgay|qty }}" min="0"
+                     step="{{ '0.001' if p.ChoPhepThapPhan else '1' }}" required>
             </td>
             <td class="text-center cell-diff">0</td>
             <td>
@@ -74,7 +84,9 @@
 
   <div style="margin-top:20px;display:flex;justify-content:flex-end;gap:10px;">
     <a class="btn btn-outline" href="{{ url_for('admin.stocktakes') }}">Hủy bỏ</a>
-    <button type="submit" class="btn btn-primary">Lưu biên bản kiểm kê</button>
+    <button type="submit" id="stocktake-submit-btn" class="btn btn-primary" {{ 'disabled' if period_locked else '' }}>
+      Lưu biên bản kiểm kê
+    </button>
   </div>
 </form>
 {% endblock %}

@@ -1,30 +1,46 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header">
   <div>
     <h1>Danh sách Nhà cung cấp</h1>
-    <div class="page-subtitle">Thêm mới, tìm kiếm, cập nhật thông tin đối tác. Nhà cung cấp đã có phiếu mua hàng không được xóa vật lý mà chỉ chuyển sang Ngừng hợp tác.</div>
+    <div class="page-subtitle">Quản lý đối tác cung ứng vàng bạc đá quý; nhà cung cấp đã có phiếu mua hàng chỉ chuyển Ngừng hợp tác</div>
   </div>
 </div>
 
 <div class="card">
-  <h3 class="card-title">Thêm nhà cung cấp mới</h3>
-  <form method="post" class="inline-add-grid">
-    <input type="hidden" name="action" value="save">
-    <input type="text" name="TenNCC" required placeholder="Tên nhà cung cấp *">
-    <input type="text" name="SoDienThoai" placeholder="Số điện thoại">
-    <input type="text" name="DiaChi" placeholder="Địa chỉ liên hệ">
-    <select name="TinhTrang">
-      <option value="Đang hợp tác">Đang hợp tác</option>
-      <option value="Ngừng hợp tác">Ngừng hợp tác</option>
-    </select>
-    <button type="submit" class="btn btn-primary">+ Thêm NCC</button>
-  </form>
+  {% if has_perm('suppliers_manage') %}
+    <h3 class="card-title"><span class="card-title-left">{{ icon('plus') }} Thêm nhà cung cấp mới</span></h3>
+    <form method="post" class="inline-add-grid">
+      <input type="hidden" name="action" value="save">
+      <div class="form-group" style="margin:0;">
+        <label>Tên nhà cung cấp <span class="req">*</span></label>
+        <input type="text" name="TenNCC" required placeholder="Tên công ty / xưởng chế tác">
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Số điện thoại <span class="req">*</span></label>
+        <input type="tel" name="SoDienThoai" required placeholder="0903456789 hoặc 02838551234">
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Địa chỉ</label>
+        <input type="text" name="DiaChi" placeholder="Địa chỉ liên hệ">
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Tình trạng <span class="req">*</span></label>
+        <select name="TinhTrang" required>
+          <option value="Đang hợp tác">Đang hợp tác</option>
+          <option value="Ngừng hợp tác">Ngừng hợp tác</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary">{{ icon('plus', 'icon-sm') }} Thêm NCC</button>
+    </form>
+    <hr class="section-divider">
+  {% endif %}
 
   <form method="get" class="filter-bar">
     <div class="form-group" style="flex:1;min-width:210px;">
       <label>Tìm mã NCC / Tên / SĐT / Địa chỉ</label>
-      <input type="text" name="q" value="{{ q }}" placeholder="VD: NCC001, Kim Phát, 028...">
+      <input type="text" name="q" value="{{ q }}" placeholder="NCC001, Kim Phát, 028...">
     </div>
     <div class="form-group">
       <label>Trạng thái hợp tác</label>
@@ -34,7 +50,7 @@
         <option value="Ngừng hợp tác" {{ 'selected' if tinh_trang == 'Ngừng hợp tác' else '' }}>Ngừng hợp tác</option>
       </select>
     </div>
-    <button type="submit" class="btn btn-dark">Tìm kiếm</button>
+    <button type="submit" class="btn btn-dark">{{ icon('search', 'icon-sm') }} Tìm kiếm</button>
     <a class="btn btn-outline" href="{{ url_for('admin.suppliers_admin') }}">Đặt lại</a>
   </form>
 
@@ -44,46 +60,57 @@
         <tr>
           <th>STT</th>
           <th>Mã NCC</th>
-          <th>Tên nhà cung cấp</th>
-          <th>Số điện thoại</th>
+          <th>Tên nhà cung cấp <span class="req">*</span></th>
+          <th>Số điện thoại <span class="req">*</span></th>
           <th>Địa chỉ</th>
           <th>Tình trạng</th>
           <th class="text-center">Số phiếu</th>
-          <th class="text-right">Tổng tiền mua</th>
-          <th class="text-right">Thao tác</th>
+          <th class="text-right">Tổng mua hợp lệ</th>
+          {% if has_perm('suppliers_manage') %}<th class="text-right">Thao tác</th>{% endif %}
         </tr>
       </thead>
       <tbody>
         {% for r in rows %}
           <tr>
-            <form method="post">
-              <input type="hidden" name="action" value="save">
-              <input type="hidden" name="MaNCC" value="{{ r.MaNCC }}">
+            {% if has_perm('suppliers_manage') %}
+              <form method="post">
+                <input type="hidden" name="action" value="save">
+                <input type="hidden" name="MaNCC" value="{{ r.MaNCC }}">
+                <td>{{ loop.index }}</td>
+                <td><strong>{{ r.MaNCC }}</strong></td>
+                <td><input type="text" name="TenNCC" value="{{ r.TenNCC }}" required></td>
+                <td><input type="tel" name="SoDienThoai" value="{{ r.SoDienThoai or '' }}" required></td>
+                <td><input type="text" name="DiaChi" value="{{ r.DiaChi or '' }}"></td>
+                <td>
+                  <select name="TinhTrang">
+                    <option value="Đang hợp tác" {{ 'selected' if r.TinhTrang == 'Đang hợp tác' else '' }}>Đang hợp tác</option>
+                    <option value="Ngừng hợp tác" {{ 'selected' if r.TinhTrang == 'Ngừng hợp tác' else '' }}>Ngừng hợp tác</option>
+                  </select>
+                </td>
+                <td class="text-center">{{ r.SoPhieu }}</td>
+                <td class="text-right" style="font-weight:600;">{{ r.TongMua|vnd }}</td>
+                <td class="text-right" style="white-space:nowrap;">
+                  <button type="submit" class="btn btn-outline btn-sm">Lưu</button>
+                  <button type="submit" name="action" value="delete" class="btn btn-danger btn-sm"
+                          {{ 'disabled title="Nhà cung cấp đã có phiếu mua hàng, chỉ chuyển Ngừng hợp tác"' if r.SoPhieu > 0 else '' }}
+                          onclick="return confirm('Xóa vĩnh viễn nhà cung cấp {{ r.MaNCC }}?');">
+                    Xóa
+                  </button>
+                </td>
+              </form>
+            {% else %}
               <td>{{ loop.index }}</td>
               <td><strong>{{ r.MaNCC }}</strong></td>
-              <td><input type="text" name="TenNCC" value="{{ r.TenNCC }}" required></td>
-              <td><input type="text" name="SoDienThoai" value="{{ r.SoDienThoai or '' }}"></td>
-              <td><input type="text" name="DiaChi" value="{{ r.DiaChi or '' }}"></td>
-              <td>
-                <select name="TinhTrang">
-                  <option value="Đang hợp tác" {{ 'selected' if r.TinhTrang == 'Đang hợp tác' else '' }}>Đang hợp tác</option>
-                  <option value="Ngừng hợp tác" {{ 'selected' if r.TinhTrang == 'Ngừng hợp tác' else '' }}>Ngừng hợp tác</option>
-                </select>
-              </td>
+              <td><strong>{{ r.TenNCC }}</strong></td>
+              <td>{{ r.SoDienThoai or '—' }}</td>
+              <td>{{ r.DiaChi or '—' }}</td>
+              <td><span class="badge {{ 'badge-success' if r.TinhTrang == 'Đang hợp tác' else 'badge-danger' }}">{{ r.TinhTrang }}</span></td>
               <td class="text-center">{{ r.SoPhieu }}</td>
-              <td class="text-right" style="font-weight:700;">{{ r.TongMua|vnd }}</td>
-              <td class="text-right" style="white-space:nowrap;">
-                <button type="submit" class="btn btn-outline btn-sm">Lưu</button>
-                <button type="submit" name="action" value="delete" class="btn btn-danger btn-sm"
-                        {{ 'disabled title="Nhà cung cấp đã có phiếu mua hàng, chỉ có thể chuyển Ngừng hợp tác"' if r.SoPhieu > 0 else '' }}
-                        onclick="return confirm('Xóa vĩnh viễn nhà cung cấp {{ r.MaNCC }}?');">
-                  Xóa
-                </button>
-              </td>
-            </form>
+              <td class="text-right" style="font-weight:600;">{{ r.TongMua|vnd }}</td>
+            {% endif %}
           </tr>
         {% else %}
-          <tr><td colspan="9" class="text-center">Không tìm thấy nhà cung cấp phù hợp.</td></tr>
+          <tr><td colspan="{{ 9 if has_perm('suppliers_manage') else 8 }}" class="text-center">Không tìm thấy nhà cung cấp phù hợp.</td></tr>
         {% endfor %}
       </tbody>
     </table>

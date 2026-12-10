@@ -1,10 +1,19 @@
 """Tầng Nghiệp vụ (Business Layer): Phiếu mua hàng, Phiếu bán hàng, Phiếu dịch vụ,
-Thu tiền dịch vụ & Quản lý tình trạng (kèm kiểm tra khóa kỳ kế toán).
+Thu tiền dịch vụ & Quản lý tình trạng (hỗ trợ lập, sửa, hủy, kiểm tra tồn kho âm & khóa kỳ nhất quán).
 """
 from datetime import datetime
 
 from .. import repositories as repo
-from ..utils import BusinessError, format_vnd, parse_date, to_float, to_int
+from ..utils import (
+    BusinessError,
+    format_vnd,
+    parse_date,
+    to_int,
+    validate_ngay_lap,
+    validate_phone,
+    validate_price,
+    validate_quantity_by_unit,
+)
 
 TT_CHO = "Chờ xử lý"
 TT_HOAN_TAT = "Hoàn tất"
@@ -16,14 +25,18 @@ DV_CHUA_GIAO = "Chưa giao"
 DV_DA_GIAO = "Đã giao"
 
 
+def _now_str():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
 def _check_not_locked_period(conn, ngay_str):
-    """Chặn tạo hoặc thay đổi chứng từ nếu kỳ kế toán tương ứng đã ở trạng thái 'Đã khóa'."""
+    """Chặn lập, sửa, hủy hoặc cập nhật chứng từ nếu kỳ kế toán tương ứng đã ở trạng thái 'Đã khóa'."""
     d = parse_date(ngay_str, "Ngày chứng từ")
     nam, thang = int(d[:4]), int(d[5:7])
     ky = repo.get_period(conn, thang, nam)
     if ky is not None and ky["TrangThai"] == "Đã khóa":
         raise BusinessError(
-            f"Kỳ kế toán tháng {thang:02d}/{nam} đã khóa sổ, không được phép phát sinh hay sửa đổi chứng từ trong kỳ này."
+            f"Kỳ kế toán tháng {thang:02d}/{nam} đã khóa sổ, không được phép lập, sửa hay hủy chứng từ trong kỳ này."
         )
 
 
@@ -32,42 +45,65 @@ def _voucher_prefix(tag, ngay_str):
     return f"{tag}{d[:4]}{d[5:7]}"
 
 
-# ------------------------------------------------------------------ PHIẾU MUA HÀNG
-def tao_phieu_mua(conn, ma_ncc, ngay_lap, items, ghi_chu=None, ma_nv=None):
-    if not ma_nv:
-        raise BusinessError("Thiếu thông tin nhân viên lập phiếu.")
-    ncc = repo.get_supplier(conn, ma_ncc)
-    if ncc is None:
-        raise BusinessError("Vui lòng chọn nhà cung cấp.")
-    if ncc["TinhTrang"] != "Đang hợp tác":
-        raise BusinessError(f"Nhà cung cấp “{ncc['TenNCC']}” đã ngừng hợp tác, không thể lập phiếu mua.")
-    ngay_chuan = parse_date(ngay_lap, "Ngày lập")
-    _check_not_locked_period(conn, ngay_chuan)
+def _refresh_purchase_prices(conn, ma_sp_set):
+    """Đồng bộ lại SANPHAM.DonGiaMua theo phiếu mua hàng Hoàn tất gần nhất sau khi sửa/hủy phiếu mua."""
+    for ma_sp in ma_sp_set:
+        latest = repo.get_latest_active_purchase_price(conn, ma_sp)
+        if latest is not None:
+            repo.update_product_buy_price(conn, ma_sp, latest)
 
+
+# ------------------------------------------------------------------ PHIẾU MUA HÀNG
+def _parse_purchase_lines(conn, items, existing_ma_sps=None):
+    existing_ma_sps = existing_ma_sps or set()
     lines = []
-    for it in items:
+    seen = set()
+    for row_idx, it in enumerate(items, start=1):
         ma_sp = (it.get("MaSP") or "").strip()
         if not ma_sp:
             continue
         sp = repo.get_product(conn, ma_sp)
         if sp is None:
-            raise BusinessError(f"Sản phẩm mã “{ma_sp}” không tồn tại.")
-        if sp["TinhTrang"] != "Đang kinh doanh":
-            raise BusinessError(f"Sản phẩm “{sp['TenSP']}” hiện đã ngừng kinh doanh.")
-        sl = to_float(it.get("SoLuong"))
-        dg = to_float(it.get("DonGia"))
-        if sl is None or sl <= 0:
-            raise BusinessError(f"“{sp['TenSP']}”: số lượng mua phải lớn hơn 0.")
-        if dg is None or dg < 0:
-            raise BusinessError(f"“{sp['TenSP']}”: đơn giá mua không hợp lệ.")
-        lines.append((ma_sp, round(sl, 3), round(dg, 2)))
+            raise BusinessError(f"Dòng {row_idx}: Sản phẩm mã “{ma_sp}” không tồn tại.")
+        if ma_sp in seen:
+            raise BusinessError(
+                f"Dòng {row_idx}: Sản phẩm “{sp['TenSP']}” bị trùng lặp trong cùng phiếu mua hàng. "
+                "Vui lòng gộp số lượng vào một dòng."
+            )
+        seen.add(ma_sp)
+        if sp["TinhTrang"] != "Đang kinh doanh" and ma_sp not in existing_ma_sps:
+            raise BusinessError(f"Dòng {row_idx}: Sản phẩm “{sp['TenSP']}” hiện đã ngừng kinh doanh.")
+
+        sl = validate_quantity_by_unit(
+            it.get("SoLuong"), sp["TenSP"], sp["TenDVT"], sp["ChoPhepThapPhan"],
+            allow_zero=False, label="Số lượng mua",
+        )
+        dg = validate_price(
+            it.get("DonGia"), label=f"Dòng {row_idx} (“{sp['TenSP']}”) – Đơn giá mua", allow_zero=False
+        )
+        lines.append((ma_sp, sl, dg))
 
     if not lines:
-        raise BusinessError("Phiếu mua hàng phải có ít nhất một dòng sản phẩm.")
+        raise BusinessError("Phiếu mua hàng phải có ít nhất một dòng sản phẩm hợp lệ.")
+    return lines
+
+
+def tao_phieu_mua(conn, ma_ncc, ngay_lap, items, ghi_chu=None, ma_nv=None):
+    if not ma_nv:
+        raise BusinessError("Thiếu thông tin nhân viên lập phiếu.")
+    ncc = repo.get_supplier(conn, (ma_ncc or "").strip())
+    if ncc is None:
+        raise BusinessError("Trường “Nhà cung cấp” là bắt buộc, vui lòng chọn nhà cung cấp.")
+    if ncc["TinhTrang"] != "Đang hợp tác":
+        raise BusinessError(f"Nhà cung cấp “{ncc['TenNCC']}” đã ngừng hợp tác, không thể lập phiếu mua.")
+    ngay_chuan = validate_ngay_lap(ngay_lap, "Ngày lập phiếu mua")
+    _check_not_locked_period(conn, ngay_chuan)
+
+    lines = _parse_purchase_lines(conn, items)
 
     try:
         so_phieu = repo.next_code(conn, "PHIEUMUAHANG", "SoPhieuMua", _voucher_prefix("PM", ngay_chuan), width=3)
-        repo.insert_purchase(conn, so_phieu, ngay_chuan, ma_ncc, ma_nv, (ghi_chu or "").strip() or None)
+        repo.insert_purchase(conn, so_phieu, ngay_chuan, ncc["MaNCC"], ma_nv, (ghi_chu or "").strip() or None)
         for idx, (ma_sp, sl, dg) in enumerate(lines, start=1):
             repo.insert_purchase_line(conn, so_phieu, idx, ma_sp, sl, dg)
             repo.increase_stock_on_purchase(conn, ma_sp, sl, dg)
@@ -78,9 +114,122 @@ def tao_phieu_mua(conn, ma_ncc, ngay_lap, items, ghi_chu=None, ma_nv=None):
         raise
 
 
-def lay_danh_sach_phieu_mua(conn, q="", ma_ncc="", tu_ngay="", den_ngay=""):
-    rows = repo.list_purchases(conn, q=q, ma_ncc=ma_ncc, tu_ngay=tu_ngay, den_ngay=den_ngay)
-    tong = sum(r["TongTien"] for r in rows)
+def sua_phieu_mua(conn, so_phieu, ma_ncc, ngay_lap, items, ghi_chu=None, ma_nv=None, is_manager=False):
+    if not ma_nv:
+        raise BusinessError("Thiếu thông tin nhân viên thực hiện sửa phiếu.")
+    p, old_lines = repo.get_purchase(conn, so_phieu)
+    if p is None:
+        raise BusinessError("Không tìm thấy phiếu mua hàng cần sửa.")
+    if p["TrangThai"] == TT_HUY:
+        raise BusinessError("Phiếu mua hàng đã hủy, không thể chỉnh sửa.")
+    if not is_manager and not bool(repo.get_tham_so(conn)["ChoPhepNVKhoSuaPhieuMua"]):
+        raise BusinessError("Quy định hệ thống hiện không cho phép nhân viên kho sửa phiếu mua hàng.")
+
+    ngay_chuan = validate_ngay_lap(ngay_lap, "Ngày lập phiếu mua")
+    _check_not_locked_period(conn, p["NgayLap"])
+    _check_not_locked_period(conn, ngay_chuan)
+
+    ncc = repo.get_supplier(conn, (ma_ncc or "").strip())
+    if ncc is None:
+        raise BusinessError("Trường “Nhà cung cấp” là bắt buộc, vui lòng chọn nhà cung cấp.")
+    if ncc["MaNCC"] != p["MaNCC"] and ncc["TinhTrang"] != "Đang hợp tác":
+        raise BusinessError(f"Nhà cung cấp “{ncc['TenNCC']}” đã ngừng hợp tác.")
+
+    old_qty_map = {ln["MaSP"]: round(float(ln["SoLuong"]), 3) for ln in old_lines}
+    new_lines = _parse_purchase_lines(conn, items, existing_ma_sps=set(old_qty_map.keys()))
+    new_qty_map = {ma_sp: sl for ma_sp, sl, _dg in new_lines}
+    affected = set(old_qty_map.keys()) | set(new_qty_map.keys())
+
+    # Kiểm tra trước toàn bộ chênh lệch tồn kho để chặn tồn kho âm
+    deltas = {}
+    for ma_sp in affected:
+        delta = round(new_qty_map.get(ma_sp, 0.0) - old_qty_map.get(ma_sp, 0.0), 3)
+        deltas[ma_sp] = delta
+        if delta < -1e-9:
+            sp = repo.get_product(conn, ma_sp)
+            sau_sua = round(float(sp["SoLuongTon"]) + delta, 3)
+            if sau_sua < -1e-9:
+                raise BusinessError(
+                    f"Không thể sửa phiếu mua: sản phẩm “{sp['TenSP']}” hiện chỉ còn "
+                    f"{sp['SoLuongTon']:g} {sp['TenDVT']} trong kho; giảm {abs(delta):g} {sp['TenDVT']} "
+                    f"sẽ làm tồn kho âm ({sau_sua:g})."
+                )
+
+    old_total = float(p["TongTien"])
+    new_total = round(sum(round(sl * dg, 2) for _, sl, dg in new_lines), 2)
+
+    try:
+        now = _now_str()
+        for ma_sp, delta in deltas.items():
+            if abs(delta) > 1e-9:
+                if not repo.adjust_stock_atomic(conn, ma_sp, delta):
+                    sp = repo.get_product(conn, ma_sp)
+                    raise BusinessError(
+                        f"Tồn kho của “{sp['TenSP']}” vừa thay đổi, không đủ để giảm số lượng mua."
+                    )
+        repo.update_purchase_header(conn, so_phieu, ngay_chuan, ncc["MaNCC"], (ghi_chu or "").strip() or None, now)
+        repo.delete_purchase_lines(conn, so_phieu)
+        for idx, (ma_sp, sl, dg) in enumerate(new_lines, start=1):
+            repo.insert_purchase_line(conn, so_phieu, idx, ma_sp, sl, dg)
+        _refresh_purchase_prices(conn, affected)
+        repo.insert_rule_log(
+            conn, "Sửa phiếu mua hàng", so_phieu,
+            f"Tổng: {format_vnd(old_total)}", f"Tổng: {format_vnd(new_total)}",
+            now, ma_nv, "Cập nhật nội dung phiếu mua và tính lại tồn kho",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def huy_phieu_mua(conn, so_phieu, ly_do_huy, ma_nv, is_manager=False):
+    if not is_manager:
+        raise BusinessError("Chỉ Quản lý mới có quyền hủy phiếu mua hàng.")
+    ly_do = (ly_do_huy or "").strip()
+    if not ly_do:
+        raise BusinessError("Vui lòng nhập lý do hủy phiếu mua hàng.")
+    p, lines = repo.get_purchase(conn, so_phieu)
+    if p is None:
+        raise BusinessError("Không tìm thấy phiếu mua hàng.")
+    if p["TrangThai"] == TT_HUY:
+        raise BusinessError("Phiếu mua hàng này đã được hủy trước đó.")
+    _check_not_locked_period(conn, p["NgayLap"])
+
+    # Chặn hủy nếu hàng nhập đã bán ra khiến tồn kho bị âm
+    for ct in lines:
+        sp = repo.get_product(conn, ct["MaSP"])
+        sau_huy = round(float(sp["SoLuongTon"]) - float(ct["SoLuong"]), 3)
+        if sau_huy < -1e-9:
+            raise BusinessError(
+                f"Không thể hủy phiếu mua {so_phieu}: sản phẩm “{sp['TenSP']}” hiện chỉ còn "
+                f"{sp['SoLuongTon']:g} {sp['TenDVT']} trong kho (nhỏ hơn số lượng nhập {ct['SoLuong']:g} {sp['TenDVT']}), "
+                "hủy phiếu sẽ gây tồn kho âm."
+            )
+
+    try:
+        now = _now_str()
+        affected = set()
+        for ct in lines:
+            affected.add(ct["MaSP"])
+            if not repo.adjust_stock_atomic(conn, ct["MaSP"], -float(ct["SoLuong"])):
+                raise BusinessError("Tồn kho vừa thay đổi, không thể trừ tồn để hủy phiếu mua.")
+        repo.cancel_purchase(conn, so_phieu, ly_do, now)
+        _refresh_purchase_prices(conn, affected)
+        repo.insert_rule_log(
+            conn, "Hủy phiếu mua hàng", so_phieu, "Hoàn tất", "Đã hủy", now, ma_nv, ly_do
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def lay_danh_sach_phieu_mua(conn, q="", ma_ncc="", trang_thai="", tu_ngay="", den_ngay=""):
+    rows = repo.list_purchases(
+        conn, q=q, ma_ncc=ma_ncc, trang_thai=trang_thai, tu_ngay=tu_ngay, den_ngay=den_ngay
+    )
+    tong = sum(r["TongTien"] for r in rows if r["TrangThai"] == TT_HOAN_TAT)
     return rows, tong
 
 
@@ -106,42 +255,42 @@ def tao_phieu_ban(
     if nguon == NGUON_QUAY and not ma_nv:
         raise BusinessError("Thiếu thông tin nhân viên lập phiếu bán hàng.")
 
-    ngay_chuan = parse_date(ngay_lap, "Ngày lập")
+    ngay_chuan = validate_ngay_lap(ngay_lap, "Ngày lập phiếu bán")
     _check_not_locked_period(conn, ngay_chuan)
-    # Giữ nguyên giờ:phút nếu có (VD đơn online), ngược lại lưu YYYY-MM-DD
     ngay_luu = ngay_lap.strip() if len(str(ngay_lap).strip()) > 10 else ngay_chuan
 
+    ten_kh = ((khach or {}).get("ten") or "").strip() or "Khách lẻ"
+    sdt = validate_phone((khach or {}).get("sdt"), required=False, label="Số điện thoại khách hàng")
+    dia_chi = ((khach or {}).get("dia_chi") or "").strip() or None
+
     gop = {}
-    for it in items:
+    for row_idx, it in enumerate(items, start=1):
         ma_sp = (it.get("MaSP") or "").strip()
         if not ma_sp:
             continue
-        sl = to_float(it.get("SoLuong"))
-        if sl is None or sl <= 0:
-            raise BusinessError("Số lượng bán phải lớn hơn 0.")
+        sp = repo.get_product(conn, ma_sp)
+        if sp is None:
+            raise BusinessError(f"Dòng {row_idx}: Sản phẩm mã “{ma_sp}” không tồn tại.")
+        sl = validate_quantity_by_unit(
+            it.get("SoLuong"), sp["TenSP"], sp["TenDVT"], sp["ChoPhepThapPhan"],
+            allow_zero=False, label="Số lượng bán",
+        )
         gop[ma_sp] = round(gop.get(ma_sp, 0.0) + sl, 3)
-    if not gop:
-        raise BusinessError("Phiếu bán hàng phải có ít nhất một sản phẩm.")
 
-    ten_kh = ((khach or {}).get("ten") or "").strip() or "Khách lẻ"
-    sdt = ((khach or {}).get("sdt") or "").strip().replace(" ", "") or None
-    dia_chi = ((khach or {}).get("dia_chi") or "").strip() or None
+    if not gop:
+        raise BusinessError("Phiếu bán hàng phải có ít nhất một sản phẩm hợp lệ.")
 
     try:
         lines = []
         for ma_sp, sl in gop.items():
             sp = repo.get_product(conn, ma_sp)
-            if sp is None:
-                raise BusinessError(f"Sản phẩm mã “{ma_sp}” không tồn tại.")
             if sp["TinhTrang"] != "Đang kinh doanh":
                 raise BusinessError(f"Sản phẩm “{sp['TenSP']}” hiện đã ngừng kinh doanh.")
-            if nguon == NGUON_ONLINE and not sp["HienThi"]:
-                raise BusinessError(f"Sản phẩm “{sp['TenSP']}” hiện không mở bán trực tuyến.")
             if sp["SoLuongTon"] + 1e-9 < sl:
                 raise BusinessError(
-                    f"“{sp['TenSP']}” chỉ còn {sp['SoLuongTon']:g} {sp['TenDVT']} trong kho, không đủ để bán."
+                    f"“{sp['TenSP']}” chỉ còn {sp['SoLuongTon']:g} {sp['TenDVT']} trong kho, không đủ để bán {sl:g} {sp['TenDVT']}."
                 )
-            don_gia_ban = sp["DonGiaBan"]
+            don_gia_ban = float(sp["DonGiaBan"])
             if don_gia_ban <= 0:
                 raise BusinessError(f"“{sp['TenSP']}” chưa có đơn giá bán hợp lệ (chưa có đơn giá mua).")
             lines.append((ma_sp, sl, don_gia_ban, round(sl * don_gia_ban, 2)))
@@ -149,12 +298,15 @@ def tao_phieu_ban(
         tong_tien = round(sum(x[3] for x in lines), 2)
         if nguon == NGUON_QUAY:
             if pttt == "Tiền mặt":
-                nhan = to_float(so_tien_nhan) if so_tien_nhan not in (None, "") else tong_tien
-                if nhan is None or nhan + 1e-6 < tong_tien:
+                nhan = (
+                    validate_price(so_tien_nhan, label="Số tiền nhận từ khách", allow_zero=True)
+                    if so_tien_nhan not in (None, "")
+                    else tong_tien
+                )
+                if nhan + 1e-6 < tong_tien:
                     raise BusinessError(
-                        f"Số tiền khách đưa ({format_vnd(nhan or 0)}) nhỏ hơn tổng tiền thanh toán ({format_vnd(tong_tien)})."
+                        f"Số tiền khách đưa ({format_vnd(nhan)}) nhỏ hơn tổng tiền thanh toán ({format_vnd(tong_tien)})."
                     )
-                nhan = round(nhan, 2)
             else:
                 nhan = tong_tien
         else:
@@ -186,11 +338,141 @@ def tao_phieu_ban(
         raise
 
 
+def sua_phieu_ban(
+    conn,
+    so_phieu,
+    khach,
+    items,
+    ngay_lap,
+    ghi_chu=None,
+    ma_nv=None,
+    pttt="Tiền mặt",
+    so_tien_nhan=None,
+    is_manager=False,
+):
+    if not ma_nv:
+        raise BusinessError("Thiếu thông tin nhân viên thực hiện sửa phiếu.")
+    p, old_lines = repo.get_sale(conn, so_phieu)
+    if p is None:
+        raise BusinessError("Không tìm thấy phiếu bán hàng cần sửa.")
+    if p["TrangThai"] == TT_HUY:
+        raise BusinessError("Phiếu bán hàng đã hủy, không thể chỉnh sửa.")
+    if not is_manager and not bool(repo.get_tham_so(conn)["ChoPhepNVBanSuaPhieu"]):
+        raise BusinessError("Quy định hệ thống hiện không cho phép nhân viên bán hàng sửa phiếu bán.")
+    if pttt not in ("Tiền mặt", "Chuyển khoản"):
+        raise BusinessError("Phương thức thanh toán phải là Tiền mặt hoặc Chuyển khoản.")
+
+    ngay_chuan = validate_ngay_lap(ngay_lap, "Ngày lập phiếu bán")
+    _check_not_locked_period(conn, p["NgayLap"])
+    _check_not_locked_period(conn, ngay_chuan)
+
+    ten_kh = ((khach or {}).get("ten") or "").strip() or "Khách lẻ"
+    sdt = validate_phone((khach or {}).get("sdt"), required=False, label="Số điện thoại khách hàng")
+    dia_chi = ((khach or {}).get("dia_chi") or "").strip() or None
+
+    old_qty_map = {ln["MaSP"]: round(float(ln["SoLuong"]), 3) for ln in old_lines}
+    old_price_map = {ln["MaSP"]: float(ln["DonGiaBan"]) for ln in old_lines}
+
+    gop = {}
+    for row_idx, it in enumerate(items, start=1):
+        ma_sp = (it.get("MaSP") or "").strip()
+        if not ma_sp:
+            continue
+        sp = repo.get_product(conn, ma_sp)
+        if sp is None:
+            raise BusinessError(f"Dòng {row_idx}: Sản phẩm mã “{ma_sp}” không tồn tại.")
+        if sp["TinhTrang"] != "Đang kinh doanh" and ma_sp not in old_qty_map:
+            raise BusinessError(f"Dòng {row_idx}: Sản phẩm “{sp['TenSP']}” hiện đã ngừng kinh doanh.")
+        sl = validate_quantity_by_unit(
+            it.get("SoLuong"), sp["TenSP"], sp["TenDVT"], sp["ChoPhepThapPhan"],
+            allow_zero=False, label="Số lượng bán",
+        )
+        gop[ma_sp] = round(gop.get(ma_sp, 0.0) + sl, 3)
+
+    if not gop:
+        raise BusinessError("Phiếu bán hàng phải có ít nhất một sản phẩm hợp lệ.")
+
+    affected = set(old_qty_map.keys()) | set(gop.keys())
+    deltas = {}
+    lines = []
+    for ma_sp in affected:
+        # delta tồn kho = trả lại số lượng cũ - trừ số lượng mới
+        delta = round(old_qty_map.get(ma_sp, 0.0) - gop.get(ma_sp, 0.0), 3)
+        deltas[ma_sp] = delta
+        if delta < -1e-9:
+            sp = repo.get_product(conn, ma_sp)
+            sau_sua = round(float(sp["SoLuongTon"]) + delta, 3)
+            if sau_sua < -1e-9:
+                raise BusinessError(
+                    f"Không thể tăng số lượng bán của “{sp['TenSP']}”: tồn kho hiện tại chỉ còn "
+                    f"{sp['SoLuongTon']:g} {sp['TenDVT']}, cần thêm {abs(delta):g} {sp['TenDVT']} (sẽ gây tồn kho âm)."
+                )
+
+    for ma_sp, sl in gop.items():
+        sp = repo.get_product(conn, ma_sp)
+        # Giữ nguyên đơn giá bán lịch sử của sản phẩm đã có trên phiếu; SP mới lấy theo giá bán hiện hành
+        don_gia_ban = old_price_map.get(ma_sp, float(sp["DonGiaBan"]))
+        if don_gia_ban <= 0:
+            raise BusinessError(f"“{sp['TenSP']}” chưa có đơn giá bán hợp lệ.")
+        lines.append((ma_sp, sl, don_gia_ban, round(sl * don_gia_ban, 2)))
+
+    tong_tien = round(sum(x[3] for x in lines), 2)
+    if p["TrangThai"] == TT_HOAN_TAT:
+        if pttt == "Tiền mặt":
+            nhan = (
+                validate_price(so_tien_nhan, label="Số tiền nhận từ khách", allow_zero=True)
+                if so_tien_nhan not in (None, "")
+                else tong_tien
+            )
+            if nhan + 1e-6 < tong_tien:
+                raise BusinessError(
+                    f"Số tiền khách đưa ({format_vnd(nhan)}) nhỏ hơn tổng tiền thanh toán ({format_vnd(tong_tien)})."
+                )
+        else:
+            nhan = tong_tien
+    else:
+        nhan = 0.0
+
+    try:
+        now = _now_str()
+        for ma_sp, delta in deltas.items():
+            if abs(delta) > 1e-9:
+                if not repo.adjust_stock_atomic(conn, ma_sp, delta):
+                    sp = repo.get_product(conn, ma_sp)
+                    raise BusinessError(f"Tồn kho của “{sp['TenSP']}” không đủ để hoàn tất cập nhật.")
+
+        repo.update_sale_header(conn, so_phieu, {
+            "NgayLap": ngay_chuan,
+            "TenKhachHang": ten_kh,
+            "SoDienThoai": sdt,
+            "DiaChi": dia_chi,
+            "PhuongThucThanhToan": pttt,
+            "TongTien": tong_tien,
+            "SoTienNhan": nhan,
+            "GhiChu": (ghi_chu or "").strip() or None,
+            "NgayCapNhat": now,
+        })
+        repo.delete_sale_lines(conn, so_phieu)
+        for idx, (ma_sp, sl, dg, _tt) in enumerate(lines, start=1):
+            repo.insert_sale_line(conn, so_phieu, idx, ma_sp, sl, dg)
+
+        repo.insert_rule_log(
+            conn, "Sửa phiếu bán hàng", so_phieu,
+            f"Tổng: {format_vnd(p['TongTien'])}", f"Tổng: {format_vnd(tong_tien)}",
+            now, ma_nv, "Cập nhật phiếu bán hàng và điều chỉnh tồn kho",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
 def lay_danh_sach_phieu_ban(conn, q="", nguon="", trang_thai="", pttt="", tu_ngay="", den_ngay=""):
     rows = repo.list_sales(
         conn, q=q, nguon=nguon, trang_thai=trang_thai, pttt=pttt, tu_ngay=tu_ngay, den_ngay=den_ngay
     )
-    tong = sum(r["TongTien"] for r in rows if r["TrangThai"] != TT_HUY)
+    # Chỉ cộng doanh thu thực của phiếu đã Hoàn tất (không tính Chờ xử lý & Đã hủy)
+    tong = sum(r["TongTien"] for r in rows if r["TrangThai"] == TT_HOAN_TAT)
     return rows, tong
 
 
@@ -205,21 +487,32 @@ def hoan_tat_phieu_ban(conn, so_phieu, ma_nv):
     if p["TrangThai"] != TT_CHO:
         raise BusinessError("Chỉ xác nhận hoàn tất được đơn đang ở trạng thái Chờ xử lý.")
     _check_not_locked_period(conn, p["NgayLap"])
-    repo.update_sale_complete(conn, so_phieu, ma_nv)
+    repo.update_sale_complete(conn, so_phieu, ma_nv, ngay_cap_nhat=_now_str())
     conn.commit()
 
 
-def huy_phieu_ban(conn, so_phieu):
+def huy_phieu_ban(conn, so_phieu, ly_do_huy=None, ma_nv=None, is_manager=True):
     p, lines = repo.get_sale(conn, so_phieu)
     if p is None:
         raise BusinessError("Không tìm thấy phiếu bán hàng.")
     if p["TrangThai"] == TT_HUY:
         raise BusinessError("Phiếu bán hàng này đã được hủy trước đó.")
+    if not is_manager:
+        raise BusinessError("Chỉ Quản lý mới có quyền hủy phiếu bán hàng.")
+    ly_do = (ly_do_huy or "").strip()
+    if not ly_do:
+        raise BusinessError("Vui lòng nhập lý do hủy phiếu bán hàng.")
     _check_not_locked_period(conn, p["NgayLap"])
+
     try:
+        now = _now_str()
         for ct in lines:
             repo.restore_stock(conn, ct["MaSP"], ct["SoLuong"])
-        repo.update_sale_cancel(conn, so_phieu)
+        repo.update_sale_cancel(conn, so_phieu, ly_do_huy=ly_do, ngay_cap_nhat=now)
+        if ma_nv:
+            repo.insert_rule_log(
+                conn, "Hủy phiếu bán hàng", so_phieu, p["TrangThai"], "Đã hủy", now, ma_nv, ly_do
+            )
         conn.commit()
     except Exception:
         conn.rollback()
@@ -227,63 +520,73 @@ def huy_phieu_ban(conn, so_phieu):
 
 
 # ------------------------------------------------------------------ PHIẾU DỊCH VỤ & THU TIỀN & TIẾN ĐỘ
-def tao_phieu_dich_vu(conn, khach, items, ngay_lap, ma_nv, hinh_thuc="Tiền mặt"):
-    if not ma_nv:
-        raise BusinessError("Thiếu thông tin nhân viên tiếp nhận dịch vụ.")
-    ten_kh = ((khach or {}).get("ten") or "").strip()
-    sdt = ((khach or {}).get("sdt") or "").strip().replace(" ", "")
-    if not ten_kh:
-        raise BusinessError("Vui lòng nhập họ tên khách hàng.")
-    if not sdt:
-        raise BusinessError("Vui lòng nhập số điện thoại liên hệ của khách hàng.")
-
-    ngay_chuan = parse_date(ngay_lap, "Ngày lập")
-    _check_not_locked_period(conn, ngay_chuan)
-    if hinh_thuc not in ("Tiền mặt", "Chuyển khoản"):
-        hinh_thuc = "Tiền mặt"
-
-    ti_le = float(repo.get_tham_so(conn)["TiLeTraTruoc"])  # dạng thập phân 0..1 (VD: 0.5)
-
+def _parse_service_lines(conn, items, ngay_chuan, ti_le, old_price_map=None, existing_ma_dvs=None):
+    old_price_map = old_price_map or {}
+    existing_ma_dvs = existing_ma_dvs or set()
     lines = []
-    for it in items:
+    for row_idx, it in enumerate(items, start=1):
         ma_dv = (it.get("MaDichVu") or "").strip()
         if not ma_dv:
             continue
         dv = repo.get_service(conn, ma_dv)
         if dv is None:
-            raise BusinessError(f"Dịch vụ mã “{ma_dv}” không tồn tại.")
-        if dv["TinhTrang"] != "Đang hoạt động":
-            raise BusinessError(f"Dịch vụ “{dv['TenDichVu']}” hiện đã ngừng hoạt động.")
+            raise BusinessError(f"Dòng {row_idx}: Dịch vụ mã “{ma_dv}” không tồn tại.")
+        if dv["TinhTrang"] != "Đang hoạt động" and ma_dv not in existing_ma_dvs:
+            raise BusinessError(f"Dòng {row_idx}: Dịch vụ “{dv['TenDichVu']}” hiện đã ngừng hoạt động.")
         sl = to_int(it.get("SoLuong"))
-        cpr = to_float(it.get("ChiPhiRieng") or 0)
-        tra = to_float(it.get("TraTruoc"))
-        if not sl or sl <= 0:
-            raise BusinessError(f"“{dv['TenDichVu']}”: số lượng dịch vụ phải là số nguyên dương.")
-        if cpr is None or cpr < 0:
-            raise BusinessError(f"“{dv['TenDichVu']}”: chi phí riêng không được âm.")
-        if tra is None or tra < 0:
-            raise BusinessError(f"“{dv['TenDichVu']}”: vui lòng nhập số tiền trả trước hợp lệ.")
-        ngay_giao = parse_date(it.get("NgayGiaoDuKien"), f"“{dv['TenDichVu']}”: ngày giao dự kiến")
+        if sl is None or sl <= 0:
+            raise BusinessError(f"Dòng {row_idx} (“{dv['TenDichVu']}”): số lượng dịch vụ phải là số nguyên dương.")
+        cpr = validate_price(
+            it.get("ChiPhiRieng") if it.get("ChiPhiRieng") not in (None, "") else 0,
+            label=f"Dòng {row_idx} (“{dv['TenDichVu']}”) – Chi phí riêng",
+            allow_zero=True,
+        )
+        tra = validate_price(
+            it.get("TraTruoc"),
+            label=f"Dòng {row_idx} (“{dv['TenDichVu']}”) – Tiền trả trước",
+            allow_zero=True,
+        )
+        ngay_giao = parse_date(it.get("NgayGiaoDuKien"), f"Dòng {row_idx} (“{dv['TenDichVu']}”) – Ngày giao dự kiến")
         if ngay_giao < ngay_chuan:
-            raise BusinessError(f"“{dv['TenDichVu']}”: ngày giao dự kiến không được trước ngày lập phiếu.")
+            raise BusinessError(
+                f"Dòng {row_idx} (“{dv['TenDichVu']}”): ngày giao dự kiến không được trước ngày lập phiếu."
+            )
 
-        dg_co_ban = round(float(dv["DonGiaCoBan"]), 2)
-        cpr = round(cpr, 2)
-        tra = round(tra, 2)
+        dg_co_ban = round(float(old_price_map.get(ma_dv, dv["DonGiaCoBan"])), 2)
         thanh_tien = round(sl * (dg_co_ban + cpr), 2)
         toi_thieu = round(thanh_tien * ti_le, 2)
         if tra + 1e-6 < toi_thieu:
             raise BusinessError(
-                f"“{dv['TenDichVu']}”: tiền trả trước phải đạt tối thiểu {format_vnd(toi_thieu)} "
+                f"Dòng {row_idx} (“{dv['TenDichVu']}”): tiền trả trước phải đạt tối thiểu {format_vnd(toi_thieu)} "
                 f"({round(ti_le * 100, 2):g}% thành tiền)."
             )
         if tra > thanh_tien + 1e-6:
-            raise BusinessError(f"“{dv['TenDichVu']}”: tiền trả trước không được vượt quá thành tiền.")
+            raise BusinessError(
+                f"Dòng {row_idx} (“{dv['TenDichVu']}”): tiền trả trước không được vượt quá thành tiền ({format_vnd(thanh_tien)})."
+            )
         ghi_chu_dong = (it.get("GhiChu") or "").strip() or None
         lines.append((ma_dv, dg_co_ban, cpr, sl, tra, ngay_giao, ghi_chu_dong))
 
     if not lines:
         raise BusinessError("Phiếu dịch vụ phải có ít nhất một hạng mục dịch vụ.")
+    return lines
+
+
+def tao_phieu_dich_vu(conn, khach, items, ngay_lap, ma_nv, hinh_thuc="Tiền mặt"):
+    if not ma_nv:
+        raise BusinessError("Thiếu thông tin nhân viên tiếp nhận dịch vụ.")
+    ten_kh = ((khach or {}).get("ten") or "").strip()
+    if not ten_kh:
+        raise BusinessError("Trường “Họ tên khách hàng” là bắt buộc, không được để trống.")
+    sdt = validate_phone((khach or {}).get("sdt"), required=True, label="Số điện thoại khách hàng")
+
+    ngay_chuan = validate_ngay_lap(ngay_lap, "Ngày lập phiếu dịch vụ")
+    _check_not_locked_period(conn, ngay_chuan)
+    if hinh_thuc not in ("Tiền mặt", "Chuyển khoản"):
+        hinh_thuc = "Tiền mặt"
+
+    ti_le = float(repo.get_tham_so(conn)["TiLeTraTruoc"])
+    lines = _parse_service_lines(conn, items, ngay_chuan, ti_le)
 
     try:
         so_phieu = repo.next_code(conn, "PHIEUDICHVU", "SoPhieuDV", _voucher_prefix("PDV", ngay_chuan), width=3)
@@ -306,9 +609,101 @@ def tao_phieu_dich_vu(conn, khach, items, ngay_lap, ma_nv, hinh_thuc="Tiền m�
         raise
 
 
+def sua_phieu_dich_vu(conn, so_phieu, khach, items, ngay_lap, ma_nv, hinh_thuc="Tiền mặt", is_manager=False):
+    if not ma_nv:
+        raise BusinessError("Thiếu thông tin nhân viên thực hiện sửa phiếu.")
+    p, old_lines, _receipts, _logs = repo.get_service_voucher(conn, so_phieu)
+    if p is None:
+        raise BusinessError("Không tìm thấy phiếu dịch vụ cần sửa.")
+    if p["TrangThai"] == TT_HUY:
+        raise BusinessError("Phiếu dịch vụ đã hủy, không thể chỉnh sửa.")
+    if not is_manager and not bool(repo.get_tham_so(conn)["ChoPhepNVBanSuaPhieu"]):
+        raise BusinessError("Quy định hệ thống hiện không cho phép nhân viên bán hàng sửa phiếu dịch vụ.")
+    if any(ln["TinhTrang"] == DV_DA_GIAO for ln in old_lines):
+        raise BusinessError("Không thể sửa phiếu dịch vụ khi đã có hạng mục bàn giao (Đã giao).")
+    if repo.count_service_post_receipts(conn, so_phieu) > 0:
+        raise BusinessError("Không thể sửa phiếu dịch vụ đã phát sinh phiếu thu phần còn lại.")
+
+    ten_kh = ((khach or {}).get("ten") or "").strip()
+    if not ten_kh:
+        raise BusinessError("Trường “Họ tên khách hàng” là bắt buộc, không được để trống.")
+    sdt = validate_phone((khach or {}).get("sdt"), required=True, label="Số điện thoại khách hàng")
+
+    ngay_chuan = validate_ngay_lap(ngay_lap, "Ngày lập phiếu dịch vụ")
+    _check_not_locked_period(conn, p["NgayLap"])
+    _check_not_locked_period(conn, ngay_chuan)
+    if hinh_thuc not in ("Tiền mặt", "Chuyển khoản"):
+        hinh_thuc = "Tiền mặt"
+
+    ti_le = float(p["TiLeTraTruocApDung"])
+    old_price_map = {ln["MaDichVu"]: float(ln["DonGiaDichVu"]) for ln in old_lines}
+    lines = _parse_service_lines(
+        conn, items, ngay_chuan, ti_le, old_price_map=old_price_map, existing_ma_dvs=set(old_price_map.keys())
+    )
+    new_total = round(sum(ln[3] * (ln[1] + ln[2]) for ln in lines), 2)
+
+    try:
+        now = _now_str()
+        repo.update_service_voucher_header(conn, so_phieu, ngay_chuan, ten_kh, sdt, now)
+        repo.delete_service_lines(conn, so_phieu)
+        tong_tra = 0.0
+        for idx, ln in enumerate(lines, start=1):
+            repo.insert_service_line(conn, so_phieu, idx, *ln)
+            tong_tra += ln[4]
+        tong_tra = round(tong_tra, 2)
+
+        repo.delete_service_prepay_receipts(conn, so_phieu)
+        if tong_tra > 0:
+            ma_thu = repo.next_code(conn, "THUTIENDICHVU", "MaPhieuThuDV", _voucher_prefix("PTDV", ngay_chuan), width=3)
+            repo.insert_service_receipt(
+                conn, ma_thu, so_phieu, ngay_chuan, tong_tra,
+                "Thu trả trước", hinh_thuc, ma_nv, "Cập nhật tiền đặt trước theo phiếu dịch vụ đã sửa",
+            )
+
+        repo.insert_rule_log(
+            conn, "Sửa phiếu dịch vụ", so_phieu,
+            f"Tổng: {format_vnd(p['TongTien'])}", f"Tổng: {format_vnd(new_total)}",
+            now, ma_nv, "Cập nhật thông tin và hạng mục phiếu dịch vụ",
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def huy_phieu_dich_vu(conn, so_phieu, ly_do_huy, ma_nv, is_manager=False):
+    if not is_manager:
+        raise BusinessError("Chỉ Quản lý mới có quyền hủy phiếu dịch vụ.")
+    ly_do = (ly_do_huy or "").strip()
+    if not ly_do:
+        raise BusinessError("Vui lòng nhập lý do hủy phiếu dịch vụ.")
+    p, lines, _receipts, _logs = repo.get_service_voucher(conn, so_phieu)
+    if p is None:
+        raise BusinessError("Không tìm thấy phiếu dịch vụ.")
+    if p["TrangThai"] == TT_HUY:
+        raise BusinessError("Phiếu dịch vụ này đã được hủy trước đó.")
+    if any(ln["TinhTrang"] == DV_DA_GIAO for ln in lines):
+        raise BusinessError(
+            "Không thể hủy phiếu dịch vụ đã có hạng mục bàn giao cho khách. "
+            "Cần chuyển ngược trạng thái hạng mục về Chưa giao trước nếu cần xử lý."
+        )
+    _check_not_locked_period(conn, p["NgayLap"])
+
+    try:
+        now = _now_str()
+        repo.cancel_service_voucher(conn, so_phieu, ly_do, now)
+        repo.insert_rule_log(
+            conn, "Hủy phiếu dịch vụ", so_phieu, p["TinhTrang"], "Đã hủy", now, ma_nv, ly_do
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
 def lay_danh_sach_phieu_dich_vu(conn, q="", tinh_trang="", tu_ngay="", den_ngay=""):
     rows = repo.list_service_vouchers(conn, q=q, tinh_trang=tinh_trang, tu_ngay=tu_ngay, den_ngay=den_ngay)
-    tong = sum(r["TongTien"] for r in rows)
+    tong = sum(r["TongTien"] for r in rows if r["TinhTrang"] != TT_HUY)
     return rows, tong
 
 
@@ -322,9 +717,9 @@ def thu_tien_dich_vu(conn, so_phieu, so_tien, hinh_thuc="Tiền mặt", ma_nv=No
     p, _, _, _ = repo.get_service_voucher(conn, so_phieu)
     if p is None:
         raise BusinessError("Không tìm thấy phiếu dịch vụ.")
-    so_tien_val = to_float(so_tien)
-    if so_tien_val is None or so_tien_val <= 0:
-        raise BusinessError("Số tiền thu phải lớn hơn 0.")
+    if p["TrangThai"] == TT_HUY:
+        raise BusinessError("Phiếu dịch vụ đã hủy, không thể lập phiếu thu tiền.")
+    so_tien_val = validate_price(so_tien, label="Số tiền thu", allow_zero=False)
     if hinh_thuc not in ("Tiền mặt", "Chuyển khoản"):
         hinh_thuc = "Tiền mặt"
 
@@ -338,7 +733,7 @@ def thu_tien_dich_vu(conn, so_phieu, so_tien, hinh_thuc="Tiền mặt", ma_nv=No
     _check_not_locked_period(conn, ngay_str)
     ma_thu = repo.next_code(conn, "THUTIENDICHVU", "MaPhieuThuDV", _voucher_prefix("PTDV", ngay_str), width=3)
     repo.insert_service_receipt(
-        conn, ma_thu, so_phieu, ngay_str, round(so_tien_val, 2),
+        conn, ma_thu, so_phieu, ngay_str, so_tien_val,
         "Thu phần còn lại", hinh_thuc, ma_nv, (ghi_chu or "").strip() or None,
     )
     conn.commit()
@@ -351,6 +746,10 @@ def cap_nhat_tinh_trang_dich_vu(
     ct = repo.get_service_line(conn, ma_chi_tiet)
     if ct is None:
         raise BusinessError("Không tìm thấy dòng dịch vụ cần cập nhật.")
+    if ct["TrangThaiPhieu"] == TT_HUY:
+        raise BusinessError("Phiếu dịch vụ đã hủy, không thể cập nhật tình trạng.")
+    _check_not_locked_period(conn, ct["NgayLap"])
+
     cu = ct["TinhTrang"]
     if tinh_trang_moi not in (DV_CHUA_GIAO, DV_DA_GIAO):
         raise BusinessError("Tình trạng mới không hợp lệ.")
@@ -368,7 +767,7 @@ def cap_nhat_tinh_trang_dich_vu(
     try:
         repo.update_service_line_status(conn, ma_chi_tiet, tinh_trang_moi, ghi_chu=ghi_chu_s)
         repo.insert_status_history(
-            conn, ma_chi_tiet, ma_nv, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), cu, tinh_trang_moi, ly_do_s
+            conn, ma_chi_tiet, ma_nv, _now_str(), cu, tinh_trang_moi, ly_do_s
         )
         conn.commit()
         return ct["SoPhieuDV"]

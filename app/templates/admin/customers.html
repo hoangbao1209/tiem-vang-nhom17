@@ -1,19 +1,20 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Tổng hợp Khách hàng giao dịch</h1>
-    <div class="page-subtitle">Danh sách tổng hợp tự động từ lịch sử Phiếu bán hàng và Phiếu dịch vụ của cửa hàng.</div>
+    <h1>Khách hàng giao dịch</h1>
+    <div class="page-subtitle">Tra cứu khách hàng theo tên hoặc số điện thoại và xem chi tiết lịch sử phiếu mua, phiếu dịch vụ</div>
   </div>
 </div>
 
 <div class="card">
   <form method="get" class="filter-bar">
-    <div class="form-group" style="flex:1;max-width:340px;">
-      <label>Tìm theo tên hoặc số điện thoại</label>
-      <input type="text" name="q" value="{{ q }}" placeholder="VD: Nguyễn Văn An, 0901...">
+    <div class="form-group" style="flex:1;max-width:380px;">
+      <label>Tìm theo tên khách hàng hoặc số điện thoại</label>
+      <input type="text" name="q" value="{{ q }}" placeholder="Nguyễn Văn An, 0901 111 222...">
     </div>
-    <button type="submit" class="btn btn-dark">Tìm kiếm</button>
+    <button type="submit" class="btn btn-dark">{{ icon('search', 'icon-sm') }} Tra cứu</button>
     <a class="btn btn-outline" href="{{ url_for('admin.customers_admin') }}">Đặt lại</a>
   </form>
 
@@ -24,25 +25,35 @@
           <th>STT</th>
           <th>Tên khách hàng</th>
           <th>Số điện thoại</th>
-          <th class="text-center">Số phiếu mua hàng</th>
-          <th class="text-right">Tổng giá trị mua</th>
-          <th class="text-center">Số phiếu dịch vụ</th>
+          <th class="text-center">Phiếu bán hàng</th>
+          <th class="text-right">Tổng tiền mua (Hoàn tất)</th>
+          <th class="text-center">Phiếu dịch vụ</th>
           <th>Giao dịch gần nhất</th>
+          <th class="text-right">Lịch sử</th>
         </tr>
       </thead>
       <tbody>
         {% for r in rows %}
           <tr>
             <td>{{ loop.index }}</td>
-            <td><strong>{{ r.TenKhachHang }}</strong></td>
+            <td>
+              <a href="{{ url_for('admin.customer_history', ten=r.TenKhachHang, sdt=r.SoDienThoai) }}" style="font-weight:600;color:var(--gold);">
+                {{ r.TenKhachHang }}
+              </a>
+            </td>
             <td>{{ r.SoDienThoai or '—' }}</td>
             <td class="text-center">{{ r.SoDonBan }}</td>
-            <td class="text-right" style="font-weight:700;color:var(--gold-600);">{{ r.TongMua|vnd }}</td>
+            <td class="text-right" style="font-weight:600;color:var(--gold);">{{ r.TongMua|vnd }}</td>
             <td class="text-center">{{ r.SoPhieuDV }}</td>
             <td>{{ r.LanCuoi|date }}</td>
+            <td class="text-right">
+              <a class="btn btn-outline btn-sm" href="{{ url_for('admin.customer_history', ten=r.TenKhachHang, sdt=r.SoDienThoai) }}">
+                {{ icon('history', 'icon-sm') }} Xem lịch sử
+              </a>
+            </td>
           </tr>
         {% else %}
-          <tr><td colspan="7" class="text-center">Chưa có dữ liệu khách hàng.</td></tr>
+          <tr><td colspan="8" class="text-center">Chưa có dữ liệu khách hàng phù hợp.</td></tr>
         {% endfor %}
       </tbody>
     </table>

@@ -1,42 +1,42 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header no-print">
-  <h1>Biên bản Kiểm kê kho {{ p.SoPhieuKK }}</h1>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;">
-    {% if g.user.VaiTro == 'QuanLy' and p.TrangThaiXacNhan != 'Đã xác nhận' %}
+  <div>
+    <h1>Biên bản Kiểm kê kho {{ p.SoPhieuKK }}</h1>
+    <div class="page-subtitle">Đối chiếu tồn kho hệ thống tại ngày {{ p.NgayKiemKe|date }} và tồn kiểm đếm thực tế</div>
+  </div>
+  <div class="header-actions-group">
+    {% if has_perm('stocktake_confirm') and p.TrangThaiXacNhan != 'Đã xác nhận' and not is_locked %}
       <form action="{{ url_for('admin.stocktake_confirm', so_phieu_kk=p.SoPhieuKK) }}" method="post">
         <button type="submit" class="btn btn-success"
                 {{ 'disabled title="Người xác nhận phải là Quản lý khác với nhân viên thực hiện kiểm kê"' if g.user.MaNV == p.MaNV_KiemKe else '' }}>
-          ✓ Xác nhận phiếu kiểm kê
+          {{ icon('check', 'icon-sm') }} Xác nhận phiếu kiểm kê
         </button>
       </form>
     {% endif %}
-    <button type="button" class="btn btn-outline" onclick="window.print()">🖨️ In biên bản</button>
-    <a class="btn btn-primary" href="{{ url_for('admin.stocktake_create') }}">+ Lập phiếu mới</a>
-    <a class="btn btn-outline" href="{{ url_for('admin.stocktakes') }}">← Danh sách</a>
+    <button type="button" class="btn btn-outline" onclick="window.print()">{{ icon('print', 'icon-sm') }} In biên bản</button>
+    <a class="btn btn-primary" href="{{ url_for('admin.stocktake_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu mới</a>
+    <a class="btn btn-outline" href="{{ url_for('admin.stocktakes') }}">Danh sách</a>
   </div>
 </div>
 
 <div class="card">
   <div class="voucher-sheet-head">
     <div class="voucher-sheet-brand">{{ store.TenCuaHang }}</div>
-    <div style="font-size:0.82rem;color:var(--slate-500);">{{ store.DiaChi }} • ĐT: {{ store.SoDienThoai }}</div>
+    <div style="font-size:0.82rem;color:var(--text-muted);">{{ store.DiaChi }} • ĐT: {{ store.SoDienThoai }}</div>
     <h2 class="voucher-sheet-title">PHIẾU KIỂM KÊ KHO</h2>
-    <div>
+    <div style="font-size:0.88rem;">
       Số phiếu: <strong>{{ p.SoPhieuKK }}</strong> — Ngày kiểm kê: <strong>{{ p.NgayKiemKe|date }}</strong> —
       Trạng thái: <span class="badge {{ 'badge-success' if p.TrangThaiXacNhan == 'Đã xác nhận' else 'badge-warning' }}">{{ p.TrangThaiXacNhan }}</span>
     </div>
   </div>
 
-  <div class="form-grid" style="margin-bottom:16px;font-size:0.92rem;">
+  <div class="form-grid" style="margin-bottom:16px;font-size:0.88rem;">
     <div><strong>Người thực hiện kiểm kê:</strong> {{ p.NguoiKiemKe or p.MaNV_KiemKe }}</div>
     <div><strong>Quản lý xác nhận:</strong> {{ p.NguoiXacNhan or 'Chờ xác nhận' }}</div>
     <div><strong>Thời điểm xác nhận:</strong> {{ p.NgayXacNhan|date if p.NgayXacNhan else '—' }}</div>
     <div><strong>Ghi chú:</strong> {{ p.GhiChu or '—' }}</div>
-  </div>
-
-  <div class="alert alert-info no-print" style="margin-bottom:16px;">
-    <span>Biên bản kiểm kê lưu trữ số liệu đối chiếu tại thời điểm kiểm đếm để phục vụ tra cứu/báo cáo và không làm thay đổi số lượng tồn kho trên hệ thống.</span>
   </div>
 
   <div class="table-wrap">
@@ -64,7 +64,7 @@
             <td>{{ l.TenDVT }}</td>
             <td class="text-center">{{ l.TonHeThong|qty }}</td>
             <td class="text-center"><strong>{{ l.TonThucTe|qty }}</strong></td>
-            <td class="text-center" style="font-weight:700;color:{{ 'var(--emerald)' if l.ChenhLech == 0 else 'var(--ruby)' }};">
+            <td class="text-center" style="font-weight:600;color:{{ 'var(--emerald)' if l.ChenhLech == 0 else 'var(--ruby)' }};">
               {{ ('+' ~ (l.ChenhLech|qty)) if l.ChenhLech > 0 else (l.ChenhLech|qty) }}
             </td>
             <td>{{ l.LyDoChenhLech or '—' }}</td>

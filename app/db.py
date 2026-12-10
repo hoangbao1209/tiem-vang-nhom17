@@ -57,9 +57,23 @@ def _needs_schema_upgrade(db_path):
             return True
         user_cols = {r[1] for r in conn.execute("PRAGMA table_info(NGUOIDUNG)").fetchall()}
         param_cols = {r[1] for r in conn.execute("PRAGMA table_info(THAMSO)").fetchall()}
+        unit_cols = {r[1] for r in conn.execute("PRAGMA table_info(DONVITINH)").fetchall()}
+        pm_cols = {r[1] for r in conn.execute("PRAGMA table_info(PHIEUMUAHANG)").fetchall()}
+        pb_cols = {r[1] for r in conn.execute("PRAGMA table_info(PHIEUBANHANG)").fetchall()}
+        pdv_cols = {r[1] for r in conn.execute("PRAGMA table_info(PHIEUDICHVU)").fetchall()}
+        legacy_roles = conn.execute(
+            "SELECT COUNT(*) FROM NGUOIDUNG WHERE VaiTro = 'NhanVien'"
+        ).fetchone()[0]
         conn.close()
-        return not ({"MaNV", "TenNV", "CoQuyenChuyenNguoc"}.issubset(user_cols)
-                    and {"MaThamSo", "TiLeTraTruoc"}.issubset(param_cols))
+        return not (
+            {"MaNV", "TenNV", "CoQuyenChuyenNguoc"}.issubset(user_cols)
+            and {"MaThamSo", "TiLeTraTruoc", "NguongCanhBaoTon", "TenCuaHang", "ChoPhepNVBanSuaPhieu"}.issubset(param_cols)
+            and {"MaDVT", "TenDVT", "ChoPhepThapPhan"}.issubset(unit_cols)
+            and {"TrangThai", "LyDoHuy"}.issubset(pm_cols)
+            and {"LyDoHuy", "NgayCapNhat"}.issubset(pb_cols)
+            and {"TrangThai", "LyDoHuy"}.issubset(pdv_cols)
+            and legacy_roles == 0
+        )
     except sqlite3.Error:
         return True
 

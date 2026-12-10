@@ -1,11 +1,12 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header">
   <div>
     <h1>Danh sách Phiếu kiểm kê kho</h1>
-    <div class="page-subtitle">Lưu trữ các biên bản đối chiếu tồn kho thực tế và tồn hệ thống. Việc lập hoặc xác nhận kiểm kê không tự động làm thay đổi số lượng tồn kho.</div>
+    <div class="page-subtitle">Biên bản đối chiếu tồn thực tế và tồn hệ thống tại ngày kiểm kê (không làm thay đổi tồn kho hệ thống)</div>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('admin.stocktake_create') }}">+ Lập phiếu kiểm kê</a>
+  <a class="btn btn-primary" href="{{ url_for('admin.stocktake_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu kiểm kê</a>
 </div>
 
 <div class="card">
@@ -17,7 +18,7 @@
           <th>Số phiếu kiểm kê</th>
           <th>Ngày kiểm kê</th>
           <th>Người thực hiện</th>
-          <th class="text-center">Số SP kiểm kê</th>
+          <th class="text-center">Số SP</th>
           <th class="text-center">Kết quả đối chiếu</th>
           <th>Trạng thái xác nhận</th>
           <th>Quản lý xác nhận</th>
@@ -28,7 +29,7 @@
         {% for r in rows %}
           <tr>
             <td>{{ loop.index }}</td>
-            <td><strong>{{ r.SoPhieuKK }}</strong></td>
+            <td><span class="code-mono">{{ r.SoPhieuKK }}</span></td>
             <td>{{ r.NgayKiemKe|date }}</td>
             <td>{{ r.NguoiKiemKe or r.MaNV_KiemKe }}</td>
             <td class="text-center">{{ r.SoSP }}</td>
@@ -47,7 +48,7 @@
             <td>
               {{ r.NguoiXacNhan or '—' }}
               {% if r.NgayXacNhan %}
-                <div style="font-size:0.76rem;color:var(--slate-500);">{{ r.NgayXacNhan|date }}</div>
+                <div class="stock-meta-sub">{{ r.NgayXacNhan|date }}</div>
               {% endif %}
             </td>
             <td class="text-right">

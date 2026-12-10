@@ -1,42 +1,77 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header no-print">
-  <h1>Chi tiết Phiếu bán hàng {{ p.SoPhieuBan }}</h1>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;">
-    {% if p.TrangThai == 'Chờ xử lý' %}
+  <div>
+    <h1>Chi tiết Phiếu bán hàng {{ p.SoPhieuBan }}</h1>
+    <div class="page-subtitle">
+      {% if is_locked %}
+        Kỳ kế toán đã khóa sổ — chứng từ chỉ được xem và in
+      {% elif p.TrangThai == 'Đã hủy' %}
+        Phiếu đã hủy và hoàn tồn kho — lý do: {{ p.LyDoHuy or 'Không ghi chú' }}
+      {% else %}
+        Hóa đơn bán hàng tại quầy
+      {% endif %}
+    </div>
+  </div>
+  <div class="header-actions-group">
+    {% if p.TrangThai == 'Chờ xử lý' and not is_locked %}
       <form action="{{ url_for('admin.sale_complete', so_phieu=p.SoPhieuBan) }}" method="post">
-        <button type="submit" class="btn btn-success">✓ Xác nhận hoàn tất đơn</button>
+        <button type="submit" class="btn btn-success">{{ icon('check', 'icon-sm') }} Xác nhận hoàn tất</button>
       </form>
     {% endif %}
-    {% if p.TrangThai != 'Đã hủy' %}
-      <form action="{{ url_for('admin.sale_cancel', so_phieu=p.SoPhieuBan) }}" method="post" onsubmit="return confirm('Hủy phiếu bán hàng này và hoàn lại số lượng tồn kho?');">
-        <button type="submit" class="btn btn-danger">Hủy phiếu &amp; Hoàn kho</button>
-      </form>
+    {% if can_edit %}
+      <a class="btn btn-outline" href="{{ url_for('admin.sale_edit', so_phieu=p.SoPhieuBan) }}">{{ icon('edit', 'icon-sm') }} Sửa phiếu</a>
     {% endif %}
-    <button type="button" class="btn btn-outline" onclick="window.print()">🖨️ In hóa đơn</button>
-    <a class="btn btn-outline" href="{{ url_for('admin.sales') }}">← Danh sách</a>
+    <button type="button" class="btn btn-outline" onclick="window.print()">{{ icon('print', 'icon-sm') }} In hóa đơn</button>
+    <a class="btn btn-outline" href="{{ url_for('admin.sales') }}">Danh sách</a>
   </div>
 </div>
+
+{% if can_cancel %}
+  <details class="cancel-panel no-print">
+    <summary>{{ icon('x', 'icon-sm') }} Hủy phiếu bán hàng {{ p.SoPhieuBan }} &amp; hoàn kho (dành cho Quản lý)</summary>
+    <form action="{{ url_for('admin.sale_cancel', so_phieu=p.SoPhieuBan) }}" method="post" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"
+          onsubmit="return confirm('Xác nhận hủy phiếu bán {{ p.SoPhieuBan }} và hoàn lại số lượng tồn kho?');">
+      <input type="text" name="LyDoHuy" required placeholder="Nhập lý do hủy phiếu bán hàng *" style="flex:1;min-width:260px;">
+      <button type="submit" class="btn btn-danger">Xác nhận hủy phiếu</button>
+    </form>
+  </details>
+{% endif %}
 
 <div class="card">
   <div class="voucher-sheet-head">
     <div class="voucher-sheet-brand">{{ store.TenCuaHang }}</div>
-    <div style="font-size:0.82rem;color:var(--slate-500);">{{ store.DiaChi }} • ĐT: {{ store.SoDienThoai }}</div>
+    <div style="font-size:0.82rem;color:var(--text-muted);">{{ store.DiaChi }} • ĐT: {{ store.SoDienThoai }}</div>
     <h2 class="voucher-sheet-title">PHIẾU BÁN HÀNG</h2>
-    <div>
+    <div style="font-size:0.88rem;">
       Số phiếu: <strong>{{ p.SoPhieuBan }}</strong> — Ngày lập: <strong>{{ p.NgayLap|date }}</strong> —
-      Nguồn: <strong>{{ p.Nguon }}</strong> —
       Trạng thái: <span class="badge {{ 'badge-success' if p.TrangThai == 'Hoàn tất' else ('badge-danger' if p.TrangThai == 'Đã hủy' else 'badge-warning') }}">{{ p.TrangThai }}</span>
     </div>
   </div>
 
-  <div class="form-grid" style="margin-bottom:18px;font-size:0.92rem;">
-    <div><strong>Khách hàng:</strong> {{ p.TenKhachHang or 'Khách lẻ' }}</div>
+  <div class="form-grid" style="margin-bottom:18px;font-size:0.88rem;">
+    <div>
+      <strong>Khách hàng:</strong>
+      {% if has_perm('customers') %}
+        <a href="{{ url_for('admin.customer_history', ten=p.TenKhachHang or 'Khách lẻ', sdt=p.SoDienThoai or '') }}" style="color:var(--gold);text-decoration:underline;font-weight:600;">
+          {{ p.TenKhachHang or 'Khách lẻ' }}
+        </a>
+      {% else %}
+        {{ p.TenKhachHang or 'Khách lẻ' }}
+      {% endif %}
+    </div>
     <div><strong>Số điện thoại:</strong> {{ p.SoDienThoai or '—' }}</div>
     <div><strong>Địa chỉ:</strong> {{ p.DiaChi or '—' }}</div>
     <div><strong>Phương thức thanh toán:</strong> {{ p.PhuongThucThanhToan }}</div>
-    <div><strong>Nhân viên phụ trách:</strong> {{ p.NguoiLap or 'Khách đặt Online' }}</div>
+    <div><strong>Nhân viên lập phiếu:</strong> {{ p.NguoiLap or '—' }}</div>
     <div><strong>Ghi chú:</strong> {{ p.GhiChu or '—' }}</div>
+    {% if p.NgayCapNhat %}
+      <div><strong>Cập nhật gần nhất:</strong> {{ p.NgayCapNhat|date }}</div>
+    {% endif %}
+    {% if p.LyDoHuy %}
+      <div style="color:var(--ruby);"><strong>Lý do hủy:</strong> {{ p.LyDoHuy }}</div>
+    {% endif %}
   </div>
 
   <div class="table-wrap">
@@ -63,22 +98,22 @@
             <td>{{ l.TenDVT }}</td>
             <td class="text-center">{{ l.SoLuong|qty }}</td>
             <td class="text-right">{{ l.DonGiaBan|vnd }}</td>
-            <td class="text-right" style="font-weight:700;">{{ l.ThanhTien|vnd }}</td>
+            <td class="text-right" style="font-weight:600;">{{ l.ThanhTien|vnd }}</td>
           </tr>
         {% endfor %}
       </tbody>
       <tfoot>
         <tr>
           <th colspan="7" class="text-right">Tổng tiền thanh toán:</th>
-          <th class="text-right" style="font-size:1.22rem;color:var(--gold-600);">{{ p.TongTien|vnd }}</th>
+          <th class="text-right" style="font-size:1.15rem;color:var(--gold);">{{ p.TongTien|vnd }}</th>
         </tr>
         <tr>
           <td colspan="7" class="text-right">Số tiền nhận ({{ p.PhuongThucThanhToan }}):</td>
-          <td class="text-right" style="font-weight:700;">{{ p.SoTienNhan|vnd }}</td>
+          <td class="text-right" style="font-weight:600;">{{ p.SoTienNhan|vnd }}</td>
         </tr>
         <tr>
           <td colspan="7" class="text-right">Tiền thừa trả khách:</td>
-          <td class="text-right" style="font-weight:700;color:var(--emerald);">{{ p.TienThua|vnd }}</td>
+          <td class="text-right" style="font-weight:600;color:var(--emerald);">{{ p.TienThua|vnd }}</td>
         </tr>
       </tfoot>
     </table>
@@ -96,7 +131,7 @@
       <div class="signature-space"></div>
     </div>
     <div class="signature-box">
-      <strong>Cửa hàng trưởng</strong>
+      <strong>Quản lý cửa hàng</strong>
       <span>(Xác nhận bảo hành)</span>
       <div class="signature-space"></div>
     </div>

@@ -1,21 +1,22 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Quản lý Tình trạng Phiếu dịch vụ</h1>
-    <div class="page-subtitle">Cập nhật bàn giao từng hạng mục dịch vụ (Chưa giao / Đã giao). Việc chuyển ngược về Chưa giao yêu cầu có quyền và ghi rõ lý do.</div>
+    <h1>Tình trạng Phiếu dịch vụ</h1>
+    <div class="page-subtitle">Cập nhật bàn giao từng hạng mục dịch vụ (Chưa giao / Đã giao)</div>
   </div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;">
-    <a class="btn btn-outline" href="{{ url_for('admin.services_vouchers') }}">← Danh sách phiếu dịch vụ</a>
-    <a class="btn btn-primary" href="{{ url_for('admin.service_create') }}">+ Lập phiếu dịch vụ</a>
+  <div class="header-actions-group">
+    <a class="btn btn-outline" href="{{ url_for('admin.services_vouchers') }}">Danh sách phiếu dịch vụ</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.service_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu dịch vụ</a>
   </div>
 </div>
 
 <div class="card">
   <form method="get" class="filter-bar">
     <div class="form-group" style="flex:1;min-width:210px;">
-      <label>Tìm theo số phiếu / khách hàng / dịch vụ</label>
-      <input type="text" name="q" value="{{ q }}" placeholder="VD: PDV202611002, Nguyễn Văn An, Khắc chữ...">
+      <label>Mã phiếu / Khách hàng / SĐT / Dịch vụ</label>
+      <input type="text" name="q" value="{{ q }}" placeholder="PDV2026..., Nguyễn Văn An, 0901...">
     </div>
     <div class="form-group">
       <label>Tình trạng hiện tại</label>
@@ -25,7 +26,7 @@
         <option value="Đã giao" {{ 'selected' if tt == 'Đã giao' else '' }}>Đã giao</option>
       </select>
     </div>
-    <button type="submit" class="btn btn-dark">Lọc</button>
+    <button type="submit" class="btn btn-dark">{{ icon('search', 'icon-sm') }} Lọc</button>
     <a class="btn btn-outline" href="{{ url_for('admin.service_status_board', tinh_trang='') }}">Xem tất cả</a>
   </form>
 
@@ -47,35 +48,35 @@
           <tr>
             <td>{{ loop.index }}</td>
             <td>
-              <a href="{{ url_for('admin.service_detail', so_phieu=r.SoPhieuDV) }}" style="font-weight:700;color:var(--gold-600);">{{ r.SoPhieuDV }}</a>
-              <div style="font-size:0.76rem;color:var(--slate-500);">{{ r.NgayLap|date }}</div>
+              <a href="{{ url_for('admin.service_detail', so_phieu=r.SoPhieuDV) }}" style="font-weight:600;color:var(--gold);">{{ r.SoPhieuDV }}</a>
+              <div class="stock-meta-sub">{{ r.NgayLap|date }}</div>
             </td>
-            <td>{{ r.TenKhachHang }}<br><small style="color:var(--slate-500);">{{ r.SoDienThoai }}</small></td>
+            <td><strong>{{ r.TenKhachHang }}</strong><div class="stock-meta-sub">{{ r.SoDienThoai }}</div></td>
             <td><strong>{{ r.TenDichVu }}</strong> (SL: {{ r.SoLuong }})</td>
             <td>{{ r.NgayGiaoDuKien|date }}</td>
             <td class="text-center">
               <span class="badge {{ 'badge-success' if r.TinhTrang == 'Đã giao' else 'badge-warning' }}">{{ r.TinhTrang }}</span>
-              {% if r.GhiChu %}<div style="font-size:0.76rem;color:var(--slate-500);margin-top:3px;">{{ r.GhiChu }}</div>{% endif %}
+              {% if r.GhiChu %}<div class="stock-meta-sub">{{ r.GhiChu }}</div>{% endif %}
             </td>
             <td>
               {% if r.TinhTrang == 'Chưa giao' %}
-                <form action="{{ url_for('admin.service_deliver_line', ma_chi_tiet=r.MaChiTiet) }}" method="post" style="display:flex;gap:6px;align-items:center;">
+                <form action="{{ url_for('admin.service_deliver_line', ma_chi_tiet=r.MaChiTiet) }}" method="post" style="display:flex;gap:8px;align-items:center;">
                   <input type="hidden" name="TinhTrangMoi" value="Đã giao">
-                  <input type="text" name="GhiChu" value="{{ r.GhiChu or '' }}" placeholder="Ghi chú bàn giao..." style="min-width:155px;padding:6px 9px;font-size:0.84rem;">
-                  <button type="submit" class="btn btn-primary btn-sm">✓ Bàn giao</button>
+                  <input type="text" name="GhiChu" value="{{ r.GhiChu or '' }}" placeholder="Ghi chú bàn giao" style="min-width:155px;">
+                  <button type="submit" class="btn btn-primary btn-sm">Bàn giao</button>
                 </form>
               {% elif can_revert %}
                 <details>
                   <summary style="cursor:pointer;font-size:0.82rem;color:var(--ruby);font-weight:600;">Chuyển ngược về Chưa giao</summary>
-                  <form action="{{ url_for('admin.service_deliver_line', ma_chi_tiet=r.MaChiTiet) }}" method="post" style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+                  <form action="{{ url_for('admin.service_deliver_line', ma_chi_tiet=r.MaChiTiet) }}" method="post" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
                     <input type="hidden" name="TinhTrangMoi" value="Chưa giao">
-                    <input type="text" name="LyDo" required placeholder="Bắt buộc nhập lý do..." style="min-width:165px;padding:6px 9px;font-size:0.84rem;">
-                    <input type="text" name="GhiChu" value="{{ r.GhiChu or '' }}" placeholder="Ghi chú..." style="min-width:125px;padding:6px 9px;font-size:0.84rem;">
+                    <input type="text" name="LyDo" required placeholder="Nhập lý do bắt buộc *" style="min-width:165px;">
+                    <input type="text" name="GhiChu" value="{{ r.GhiChu or '' }}" placeholder="Ghi chú" style="min-width:125px;">
                     <button type="submit" class="btn btn-danger btn-sm">Xác nhận</button>
                   </form>
                 </details>
               {% else %}
-                <span style="font-size:0.82rem;color:var(--slate-500);">Đã bàn giao (cần quyền để chuyển ngược)</span>
+                <span style="font-size:0.82rem;color:var(--text-muted);">Đã bàn giao</span>
               {% endif %}
             </td>
           </tr>

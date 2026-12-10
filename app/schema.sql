@@ -1,6 +1,6 @@
 -- ============================================================================
---  CƠ SỞ DỮ LIỆU: QUẢN LÝ CỬA HÀNG KINH DOANH VÀNG BẠC ĐÁ QUÝ (NHÓM 17 - SE104)
---  Đúng 21 bảng quan hệ chuẩn hóa theo thiết kế Chương 4
+--  CƠ SỞ DỮ LIỆU: HỆ THỐNG QUẢN LÝ CỬA HÀNG VÀNG BẠC ĐÁ QUÝ SEVENTEEN JEWELLERS
+--  Đúng 21 bảng quan hệ chuẩn hóa (Kiến trúc 3 lớp – SE104 Nhóm 17)
 -- ============================================================================
 PRAGMA foreign_keys = OFF;
 
@@ -31,10 +31,11 @@ DROP TABLE IF EXISTS SANPHAM;
 DROP TABLE IF EXISTS LOAISANPHAM;
 DROP TABLE IF EXISTS DONVITINH;
 
--- 1. DONVITINH
+-- 1. DONVITINH (ChoPhepThapPhan: 1 cho Chỉ/Lượng, 0 cho Chiếc/Cặp/Viên)
 CREATE TABLE DONVITINH (
-    MaDVT   TEXT PRIMARY KEY NOT NULL,
-    TenDVT  TEXT NOT NULL UNIQUE
+    MaDVT            TEXT PRIMARY KEY NOT NULL,
+    TenDVT           TEXT NOT NULL UNIQUE,
+    ChoPhepThapPhan  INTEGER NOT NULL DEFAULT 0 CHECK (ChoPhepThapPhan IN (0, 1))
 );
 
 -- 2. LOAISANPHAM (PhanTramLoiNhuan lưu dạng thập phân: 0.05 = 5%)
@@ -54,7 +55,6 @@ CREATE TABLE SANPHAM (
     SoLuongTon  REAL NOT NULL DEFAULT 0 CHECK (SoLuongTon >= 0),
     TinhTrang   TEXT NOT NULL DEFAULT 'Đang kinh doanh'
                 CHECK (TinhTrang IN ('Đang kinh doanh', 'Ngừng kinh doanh')),
-    -- Thuộc tính mở rộng phục vụ trưng bày trang bán hàng trực tuyến
     ChatLieu    TEXT,
     TuoiVang    TEXT,
     TrongLuong  TEXT,
@@ -74,7 +74,7 @@ CREATE TABLE NHACUNGCAP (
                  CHECK (TinhTrang IN ('Đang hợp tác', 'Ngừng hợp tác'))
 );
 
--- 5. DICHVU (duy nhất 1 bảng dịch vụ, không dùng bảng song song)
+-- 5. DICHVU
 CREATE TABLE DICHVU (
     MaDichVu     TEXT PRIMARY KEY NOT NULL,
     TenDichVu    TEXT NOT NULL UNIQUE,
@@ -83,11 +83,11 @@ CREATE TABLE DICHVU (
                  CHECK (TinhTrang IN ('Đang hoạt động', 'Ngừng hoạt động'))
 );
 
--- 6. NGUOIDUNG (dùng chung toàn hệ thống, khóa chính MaNV VARCHAR(20))
+-- 6. NGUOIDUNG (Phân quyền 3 vai trò rõ ràng: QuanLy, NhanVienBanHang, NhanVienKho)
 CREATE TABLE NGUOIDUNG (
     MaNV                TEXT PRIMARY KEY NOT NULL,
     TenNV               TEXT NOT NULL,
-    VaiTro              TEXT NOT NULL CHECK (VaiTro IN ('NhanVien', 'QuanLy')),
+    VaiTro              TEXT NOT NULL CHECK (VaiTro IN ('QuanLy', 'NhanVienBanHang', 'NhanVienKho')),
     TenDangNhap         TEXT NOT NULL UNIQUE,
     MatKhau             TEXT NOT NULL,
     CoQuyenChuyenNguoc  INTEGER NOT NULL DEFAULT 0 CHECK (CoQuyenChuyenNguoc IN (0, 1)),
@@ -95,13 +95,17 @@ CREATE TABLE NGUOIDUNG (
                         CHECK (TinhTrang IN ('Đang làm việc', 'Đã nghỉ việc'))
 );
 
--- 7. PHIEUMUAHANG (TongTien được tính động từ CT_PHIEUMUAHANG, không lưu trùng)
+-- 7. PHIEUMUAHANG (hỗ trợ trạng thái Hoàn tất / Đã hủy & truy vết cập nhật)
 CREATE TABLE PHIEUMUAHANG (
-    SoPhieuMua  TEXT PRIMARY KEY NOT NULL,
-    NgayLap     TEXT NOT NULL,
-    MaNCC       TEXT NOT NULL REFERENCES NHACUNGCAP(MaNCC),
-    MaNV_Lap    TEXT NOT NULL REFERENCES NGUOIDUNG(MaNV),
-    GhiChu      TEXT
+    SoPhieuMua   TEXT PRIMARY KEY NOT NULL,
+    NgayLap      TEXT NOT NULL,
+    MaNCC        TEXT NOT NULL REFERENCES NHACUNGCAP(MaNCC),
+    MaNV_Lap     TEXT NOT NULL REFERENCES NGUOIDUNG(MaNV),
+    TrangThai    TEXT NOT NULL DEFAULT 'Hoàn tất'
+                 CHECK (TrangThai IN ('Hoàn tất', 'Đã hủy')),
+    LyDoHuy      TEXT,
+    NgayCapNhat  TEXT,
+    GhiChu       TEXT
 );
 
 -- 8. CT_PHIEUMUAHANG
@@ -115,7 +119,7 @@ CREATE TABLE CT_PHIEUMUAHANG (
     UNIQUE (SoPhieuMua, SoDong)
 );
 
--- 9. PHIEUBANHANG (hỗ trợ cả bán trực tiếp tại quầy và đơn đặt giữ trực tuyến)
+-- 9. PHIEUBANHANG (phân biệt rõ Chờ xử lý / Hoàn tất / Đã hủy; chỉ Hoàn tất mới tính doanh thu)
 CREATE TABLE PHIEUBANHANG (
     SoPhieuBan           TEXT PRIMARY KEY NOT NULL,
     NgayLap              TEXT NOT NULL,
@@ -125,13 +129,14 @@ CREATE TABLE PHIEUBANHANG (
                          CHECK (PhuongThucThanhToan IN ('Tiền mặt', 'Chuyển khoản')),
     TongTien             REAL NOT NULL CHECK (TongTien >= 0),
     SoTienNhan           REAL NOT NULL CHECK (SoTienNhan >= 0),
-    -- Thuộc tính mở rộng hỗ trợ đặt hàng trực tuyến và tra cứu đơn
     SoDienThoai          TEXT,
     DiaChi               TEXT,
     Nguon                TEXT NOT NULL DEFAULT 'Tại quầy'
                          CHECK (Nguon IN ('Tại quầy', 'Online')),
     TrangThai            TEXT NOT NULL DEFAULT 'Hoàn tất'
                          CHECK (TrangThai IN ('Chờ xử lý', 'Hoàn tất', 'Đã hủy')),
+    LyDoHuy              TEXT,
+    NgayCapNhat          TEXT,
     GhiChu               TEXT
 );
 
@@ -146,20 +151,31 @@ CREATE TABLE CT_PHIEUBANHANG (
     UNIQUE (SoPhieuBan, SoDong)
 );
 
--- 11. THAMSO (chỉ có duy nhất 1 dòng MaThamSo = 1, TiLeTraTruoc trong [0, 1])
+-- 11. THAMSO (duy nhất 1 dòng MaThamSo = 1, quản lý toàn bộ quy định động của hệ thống)
 CREATE TABLE THAMSO (
-    MaThamSo      INTEGER PRIMARY KEY NOT NULL CHECK (MaThamSo = 1),
-    TiLeTraTruoc  REAL NOT NULL DEFAULT 0.5000 CHECK (TiLeTraTruoc >= 0 AND TiLeTraTruoc <= 1)
+    MaThamSo                 INTEGER PRIMARY KEY NOT NULL CHECK (MaThamSo = 1),
+    TiLeTraTruoc             REAL NOT NULL DEFAULT 0.5000 CHECK (TiLeTraTruoc >= 0 AND TiLeTraTruoc <= 1),
+    NguongCanhBaoTon         INTEGER NOT NULL DEFAULT 2 CHECK (NguongCanhBaoTon >= 0),
+    ChoPhepNVBanSuaPhieu     INTEGER NOT NULL DEFAULT 1 CHECK (ChoPhepNVBanSuaPhieu IN (0, 1)),
+    ChoPhepNVKhoSuaPhieuMua  INTEGER NOT NULL DEFAULT 1 CHECK (ChoPhepNVKhoSuaPhieuMua IN (0, 1)),
+    TenCuaHang               TEXT NOT NULL DEFAULT 'SevenTeen Jewellers',
+    DiaChi                   TEXT NOT NULL DEFAULT '123 Lê Lợi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh',
+    SoDienThoai              TEXT NOT NULL DEFAULT '0909171717',
+    Email                    TEXT NOT NULL DEFAULT 'lienhe@seventeenjewellers.vn'
 );
 
--- 12. PHIEUDICHVU (tình trạng tổng hợp suy ra từ CT_PHIEUDICHVU, không lưu trùng)
+-- 12. PHIEUDICHVU (hỗ trợ trạng thái Đang xử lý / Đã hủy; tiến độ Hoàn thành suy ra từ CT_PHIEUDICHVU)
 CREATE TABLE PHIEUDICHVU (
     SoPhieuDV           TEXT PRIMARY KEY NOT NULL,
     NgayLap             TEXT NOT NULL,
     TenKhachHang        TEXT NOT NULL,
     SoDienThoai         TEXT NOT NULL,
     MaNV_Lap            TEXT NOT NULL REFERENCES NGUOIDUNG(MaNV),
-    TiLeTraTruocApDung  REAL NOT NULL CHECK (TiLeTraTruocApDung >= 0 AND TiLeTraTruocApDung <= 1)
+    TiLeTraTruocApDung  REAL NOT NULL CHECK (TiLeTraTruocApDung >= 0 AND TiLeTraTruocApDung <= 1),
+    TrangThai           TEXT NOT NULL DEFAULT 'Đang xử lý'
+                        CHECK (TrangThai IN ('Đang xử lý', 'Đã hủy')),
+    LyDoHuy             TEXT,
+    NgayCapNhat         TEXT
 );
 
 -- 13. CT_PHIEUDICHVU
@@ -194,7 +210,7 @@ CREATE TABLE THUTIENDICHVU (
 -- 15. LICHSUTINHTRANG
 CREATE TABLE LICHSUTINHTRANG (
     MaLichSu         INTEGER PRIMARY KEY AUTOINCREMENT,
-    MaChiTiet        INTEGER NOT NULL REFERENCES CT_PHIEUDICHVU(MaChiTiet),
+    MaChiTiet        INTEGER NOT NULL REFERENCES CT_PHIEUDICHVU(MaChiTiet) ON DELETE CASCADE,
     MaNV             TEXT NOT NULL REFERENCES NGUOIDUNG(MaNV),
     ThoiDiemCapNhat  TEXT NOT NULL,
     TinhTrangCu      TEXT NOT NULL CHECK (TinhTrangCu IN ('Chưa giao', 'Đã giao')),
@@ -278,12 +294,14 @@ CREATE TABLE NHATKYTHAYDOIQUYDINH (
     GhiChu           TEXT
 );
 
--- Chỉ mục tối ưu tốc độ tra cứu và báo cáo (CL02)
+-- Chỉ mục tối ưu tốc độ tra cứu và báo cáo
 CREATE INDEX idx_sanpham_loai_tt ON SANPHAM(MaLoaiSP, TinhTrang);
 CREATE INDEX idx_sanpham_ten ON SANPHAM(TenSP);
-CREATE INDEX idx_pmh_ngay_ncc ON PHIEUMUAHANG(NgayLap, MaNCC);
-CREATE INDEX idx_pbh_ngay_kh ON PHIEUBANHANG(NgayLap, TenKhachHang);
-CREATE INDEX idx_pdv_ngay ON PHIEUDICHVU(NgayLap);
+CREATE INDEX idx_pmh_ngay_ncc ON PHIEUMUAHANG(NgayLap, MaNCC, TrangThai);
+CREATE INDEX idx_pbh_ngay_kh ON PHIEUBANHANG(NgayLap, TenKhachHang, TrangThai);
+CREATE INDEX idx_pbh_sdt ON PHIEUBANHANG(SoDienThoai);
+CREATE INDEX idx_pdv_ngay ON PHIEUDICHVU(NgayLap, TrangThai);
+CREATE INDEX idx_pdv_sdt ON PHIEUDICHVU(SoDienThoai);
 CREATE INDEX idx_ctpdv_phieu_tt ON CT_PHIEUDICHVU(SoPhieuDV, TinhTrang);
 CREATE INDEX idx_ttdv_ngay ON THUTIENDICHVU(NgayThu);
 CREATE INDEX idx_kk_ngay ON PHIEUKIEMKE(NgayKiemKe);

@@ -1,40 +1,43 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Danh sách Dịch vụ kim hoàn</h1>
+    <h1>Danh mục Dịch vụ kim hoàn</h1>
     <div class="page-subtitle">
-      Đơn giá cơ bản mới chỉ áp dụng cho phiếu dịch vụ lập sau thời điểm cập nhật. Tỷ lệ trả trước tối thiểu hiện hành: <strong>{{ ti_le_tra_truoc }}%</strong>
-      {% if can_edit_rules %}
-        (<a href="{{ url_for('admin.settings_admin') }}" style="color:var(--gold-600);text-decoration:underline;">Điều chỉnh tại Quy định</a>)
-      {% endif %}.
+      Đơn giá cơ bản mới chỉ áp dụng cho phiếu dịch vụ lập sau thời điểm lưu; tỷ lệ trả trước tối thiểu hiện hành: <strong>{{ ti_le_tra_truoc }}%</strong>
+      (<a href="{{ url_for('admin.settings_admin') }}" style="color:var(--gold);text-decoration:underline;">Điều chỉnh tại Quy định</a>)
     </div>
   </div>
 </div>
 
 <div class="card">
-  {% if can_edit_rules %}
-    <h3 class="card-title">Thêm dịch vụ mới</h3>
-    <form method="post" class="inline-add-grid">
-      <input type="hidden" name="action" value="save">
-      <input type="text" name="TenDichVu" required placeholder="Tên dịch vụ mới *">
-      <input type="number" name="DonGiaCoBan" min="0" step="1" required placeholder="Đơn giá cơ bản (₫) *">
-      <select name="TinhTrang">
+  <h3 class="card-title"><span class="card-title-left">{{ icon('plus') }} Thêm dịch vụ mới</span></h3>
+  <form method="post" class="inline-add-grid">
+    <input type="hidden" name="action" value="save">
+    <div class="form-group" style="margin:0;">
+      <label>Tên dịch vụ <span class="req">*</span></label>
+      <input type="text" name="TenDichVu" required placeholder="Tên dịch vụ mới">
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label>Đơn giá cơ bản (₫) <span class="req">*</span></label>
+      <input type="number" name="DonGiaCoBan" min="0" step="1" required placeholder="50000">
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label>Tình trạng <span class="req">*</span></label>
+      <select name="TinhTrang" required>
         <option value="Đang hoạt động">Đang hoạt động</option>
         <option value="Ngừng hoạt động">Ngừng hoạt động</option>
       </select>
-      <button type="submit" class="btn btn-primary">+ Thêm dịch vụ</button>
-    </form>
-  {% else %}
-    <div class="alert alert-info" style="margin-bottom:16px;">
-      <span>Bạn đang xem ở chế độ Nhân viên. Chỉ Quản lý mới có quyền thêm, sửa đơn giá hoặc ngừng hoạt động dịch vụ.</span>
     </div>
-  {% endif %}
+    <button type="submit" class="btn btn-primary">{{ icon('plus', 'icon-sm') }} Thêm dịch vụ</button>
+  </form>
+  <hr class="section-divider">
 
   <form method="get" class="filter-bar">
     <div class="form-group" style="flex:1;min-width:200px;">
       <label>Tìm mã hoặc tên dịch vụ</label>
-      <input type="text" name="q" value="{{ q }}" placeholder="VD: DV001, Đánh bóng, Khắc chữ...">
+      <input type="text" name="q" value="{{ q }}" placeholder="DV001, Đánh bóng, Khắc chữ...">
     </div>
     <div class="form-group">
       <label>Tình trạng</label>
@@ -44,7 +47,7 @@
         <option value="Ngừng hoạt động" {{ 'selected' if tinh_trang == 'Ngừng hoạt động' else '' }}>Ngừng hoạt động</option>
       </select>
     </div>
-    <button type="submit" class="btn btn-dark">Lọc</button>
+    <button type="submit" class="btn btn-dark">{{ icon('search', 'icon-sm') }} Lọc</button>
     <a class="btn btn-outline" href="{{ url_for('admin.service_types_admin') }}">Đặt lại</a>
   </form>
 
@@ -54,51 +57,42 @@
         <tr>
           <th>STT</th>
           <th>Mã DV</th>
-          <th>Tên dịch vụ</th>
-          <th class="{{ 'text-right' if not can_edit_rules else '' }}">Đơn giá cơ bản (₫)</th>
+          <th>Tên dịch vụ <span class="req">*</span></th>
+          <th>Đơn giá cơ bản (₫) <span class="req">*</span></th>
           <th>Tình trạng</th>
           <th class="text-center">Số lần phát sinh</th>
-          {% if can_edit_rules %}<th class="text-right">Thao tác</th>{% endif %}
+          <th class="text-right">Thao tác</th>
         </tr>
       </thead>
       <tbody>
         {% for r in rows %}
           <tr>
-            {% if can_edit_rules %}
-              <form method="post">
-                <input type="hidden" name="action" value="save">
-                <input type="hidden" name="MaDichVu" value="{{ r.MaDichVu }}">
-                <td>{{ loop.index }}</td>
-                <td><strong>{{ r.MaDichVu }}</strong></td>
-                <td><input type="text" name="TenDichVu" value="{{ r.TenDichVu }}" required></td>
-                <td><input type="number" name="DonGiaCoBan" value="{{ r.DonGiaCoBan|plain }}" min="0" step="1" required></td>
-                <td>
-                  <select name="TinhTrang">
-                    <option value="Đang hoạt động" {{ 'selected' if r.TinhTrang == 'Đang hoạt động' else '' }}>Đang hoạt động</option>
-                    <option value="Ngừng hoạt động" {{ 'selected' if r.TinhTrang == 'Ngừng hoạt động' else '' }}>Ngừng hoạt động</option>
-                  </select>
-                </td>
-                <td class="text-center">{{ r.SoLan }}</td>
-                <td class="text-right" style="white-space:nowrap;">
-                  <button type="submit" class="btn btn-outline btn-sm">Lưu</button>
-                  <button type="submit" name="action" value="delete" class="btn btn-danger btn-sm"
-                          {{ 'disabled title="Dịch vụ đã phát sinh trong phiếu dịch vụ, không thể xóa vật lý"' if r.SoLan > 0 else '' }}
-                          onclick="return confirm('Xóa dịch vụ {{ r.MaDichVu }}?');">
-                    Xóa
-                  </button>
-                </td>
-              </form>
-            {% else %}
+            <form method="post">
+              <input type="hidden" name="action" value="save">
+              <input type="hidden" name="MaDichVu" value="{{ r.MaDichVu }}">
               <td>{{ loop.index }}</td>
               <td><strong>{{ r.MaDichVu }}</strong></td>
-              <td><strong>{{ r.TenDichVu }}</strong></td>
-              <td class="text-right" style="font-weight:700;color:var(--gold-600);">{{ r.DonGiaCoBan|vnd }}</td>
-              <td><span class="badge {{ 'badge-success' if r.TinhTrang == 'Đang hoạt động' else 'badge-danger' }}">{{ r.TinhTrang }}</span></td>
+              <td><input type="text" name="TenDichVu" value="{{ r.TenDichVu }}" required></td>
+              <td><input type="number" name="DonGiaCoBan" value="{{ r.DonGiaCoBan|plain }}" min="0" step="1" required></td>
+              <td>
+                <select name="TinhTrang">
+                  <option value="Đang hoạt động" {{ 'selected' if r.TinhTrang == 'Đang hoạt động' else '' }}>Đang hoạt động</option>
+                  <option value="Ngừng hoạt động" {{ 'selected' if r.TinhTrang == 'Ngừng hoạt động' else '' }}>Ngừng hoạt động</option>
+                </select>
+              </td>
               <td class="text-center">{{ r.SoLan }}</td>
-            {% endif %}
+              <td class="text-right" style="white-space:nowrap;">
+                <button type="submit" class="btn btn-outline btn-sm">Lưu</button>
+                <button type="submit" name="action" value="delete" class="btn btn-danger btn-sm"
+                        {{ 'disabled title="Dịch vụ đã phát sinh trong phiếu dịch vụ, không thể xóa vật lý"' if r.SoLan > 0 else '' }}
+                        onclick="return confirm('Xóa dịch vụ {{ r.MaDichVu }}?');">
+                  Xóa
+                </button>
+              </td>
+            </form>
           </tr>
         {% else %}
-          <tr><td colspan="{{ 7 if can_edit_rules else 6 }}" class="text-center">Không tìm thấy dịch vụ phù hợp.</td></tr>
+          <tr><td colspan="7" class="text-center">Không tìm thấy dịch vụ phù hợp.</td></tr>
         {% endfor %}
       </tbody>
     </table>

@@ -1,32 +1,117 @@
-{% extends "base.html" %}
-{% block title %}Đăng nhập nội bộ – {{ store.TenCuaHang }}{% endblock %}
-{% block content %}
-<div class="container section">
-  <div class="card" style="max-width:460px;margin:28px auto;padding:32px;">
-    <div style="text-align:center;margin-bottom:22px;">
-      <div class="brand-mark" style="margin:0 auto 12px;width:52px;height:52px;font-size:1.3rem;">KN</div>
-      <h1 style="margin:0;font-size:1.65rem;">Đăng nhập hệ thống quản lý</h1>
-      <p style="color:var(--slate-500);font-size:0.88rem;margin:6px 0 0;">Dành cho Quản lý cửa hàng và Nhân viên bán hàng / kho.</p>
-    </div>
-
-    <form method="post">
-      <div class="form-group">
-        <label>Tên đăng nhập <span class="req">*</span></label>
-        <input type="text" name="TenDangNhap" required autofocus placeholder="Nhập tên tài khoản...">
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Đăng nhập – {{ store.TenCuaHang }}</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpolygon points='13,2 31,2 42,13 42,31 31,42 13,42 2,31 2,13' stroke='%238a5e10' stroke-width='2.4' fill='%23faf8f3'/%3E%3Ctext x='22' y='28' text-anchor='middle' font-family='Georgia,serif' font-size='18' font-weight='700' fill='%231c1917'%3E17%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="auth-page">
+    <section class="auth-showcase">
+      <div class="auth-brand-row">
+        <div class="atelier-mark atelier-mark-lg" aria-hidden="true">
+          <svg viewBox="0 0 44 44" fill="none">
+            <polygon points="13,2 31,2 42,13 42,31 31,42 13,42 2,31 2,13" stroke="currentColor" stroke-width="1.5" fill="#faf8f3"/>
+            <polygon points="15,6 29,6 38,15 38,29 29,38 15,38 6,29 6,15" stroke="currentColor" stroke-width="0.75" opacity="0.45"/>
+          </svg>
+          <span>17</span>
+        </div>
+        <div>
+          <div class="auth-brand-title">{{ store.TenCuaHang }}</div>
+          <div class="auth-brand-sub">Sổ cái quản lý kinh doanh vàng bạc đá quý</div>
+        </div>
       </div>
-      <div class="form-group">
-        <label>Mật khẩu <span class="req">*</span></label>
-        <input type="password" name="MatKhau" required placeholder="••••••••">
-      </div>
-      <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px;padding:12px;">Đăng nhập</button>
-    </form>
 
-    <div style="margin-top:22px;padding:14px 16px;border-radius:10px;background:var(--gold-50);border:1px solid var(--border);font-size:0.83rem;">
-      <div style="font-weight:700;color:var(--gold-700);margin-bottom:6px;">Tài khoản trải nghiệm có sẵn:</div>
-      <div>• <strong>Quản lý</strong> (toàn quyền): <code>admin</code> / <code>admin123</code></div>
-      <div>• <strong>Nhân viên bán hàng</strong>: <code>nhanvien</code> / <code>nhanvien123</code></div>
-      <div>• <strong>Nhân viên kho</strong> (có quyền chuyển ngược DV): <code>kho</code> / <code>kho123</code></div>
-    </div>
+      <div class="auth-showcase-body">
+        <h1>Điều hành quầy bán, dịch vụ và kho kim hoàn trên một sổ cái thống nhất</h1>
+        <p>
+          Phân quyền theo đúng nghiệp vụ Quản lý, Nhân viên bán hàng và Nhân viên kho.
+          Kiểm soát tồn kho theo từng đơn vị tính, đối chiếu kiểm kê theo mốc ngày và khóa sổ kế toán minh bạch.
+        </p>
+        <div class="auth-photo-frame">
+          <img src="{{ url_for('static', filename='img/products/hero-showcase.jpg') }}" alt="Bộ trang sức SevenTeen Jewellers">
+        </div>
+      </div>
+
+      <div class="auth-showcase-foot">
+        <span>{{ store.DiaChi }}</span>
+        <span class="code-mono">{{ store.SoDienThoai }}</span>
+      </div>
+    </section>
+
+    <section class="auth-form-panel">
+      <div class="auth-form-wrap">
+        <div class="auth-brand-row" style="margin-bottom:28px;">
+          <div class="atelier-mark" aria-hidden="true">
+            <svg viewBox="0 0 44 44" fill="none">
+              <polygon points="13,2 31,2 42,13 42,31 31,42 13,42 2,31 2,13" stroke="currentColor" stroke-width="1.6" fill="#ffffff"/>
+            </svg>
+            <span>17</span>
+          </div>
+          <div>
+            <div style="font-family:var(--font-serif);font-size:1.25rem;font-weight:600;line-height:1.1;">{{ store.TenCuaHang }}</div>
+            <div style="font-size:0.75rem;color:var(--text-muted);">Cổng đăng nhập nội bộ</div>
+          </div>
+        </div>
+
+        <h2>Đăng nhập hệ thống</h2>
+        <p class="auth-card-sub">Sử dụng tài khoản nhân sự được cấp để mở phân hệ làm việc tương ứng</p>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            <div class="flash-list">
+              {% for cat, msg in messages %}
+                <div class="alert alert-{{ cat }}">
+                  <span>{{ msg }}</span>
+                  <button type="button" class="alert-close" aria-label="Đóng">×</button>
+                </div>
+              {% endfor %}
+            </div>
+          {% endif %}
+        {% endwith %}
+
+        <form method="post" id="login-form">
+          <div class="form-group">
+            <label for="login-username">Tên đăng nhập <span class="req">*</span></label>
+            <input type="text" id="login-username" name="TenDangNhap" required autofocus autocomplete="username" placeholder="Nhập tên đăng nhập">
+          </div>
+          <div class="form-group">
+            <label for="login-password">Mật khẩu <span class="req">*</span></label>
+            <input type="password" id="login-password" name="MatKhau" required autocomplete="current-password" placeholder="Nhập mật khẩu">
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px;min-height:42px;">Đăng nhập</button>
+        </form>
+
+        <div class="role-demo-list">
+          <div class="role-demo-title">Chọn nhanh tài khoản mẫu theo vai trò</div>
+          <button type="button" class="role-demo-item" onclick="fillDemoLogin('admin','admin123')">
+            <span><strong>Quản lý</strong> — Toàn quyền điều hành &amp; quy định</span>
+            <code>admin / admin123</code>
+          </button>
+          <button type="button" class="role-demo-item" onclick="fillDemoLogin('nhanvien','nhanvien123')">
+            <span><strong>Nhân viên bán hàng</strong> — Quầy bán, dịch vụ, khách</span>
+            <code>nhanvien / nhanvien123</code>
+          </button>
+          <button type="button" class="role-demo-item" onclick="fillDemoLogin('kho','kho123')">
+            <span><strong>Nhân viên kho</strong> — Nhập kho, kiểm kê, tồn kho</span>
+            <code>kho / kho123</code>
+          </button>
+        </div>
+      </div>
+    </section>
   </div>
-</div>
-{% endblock %}
+  <script>
+    function fillDemoLogin(u, p) {
+      document.getElementById("login-username").value = u;
+      document.getElementById("login-password").value = p;
+      document.getElementById("login-username").focus();
+    }
+  </script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

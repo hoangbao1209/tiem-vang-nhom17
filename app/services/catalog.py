@@ -1,24 +1,11 @@
 """Tầng Nghiệp vụ (Business Layer): Quản lý danh mục dùng chung & Tra cứu tồn kho.
-Bao gồm: Đơn vị tính, Loại sản phẩm (% lợi nhuận), Sản phẩm, Nhà cung cấp, Dịch vụ.
+Bao gồm: Đơn vị tính (kèm quy tắc số thập phân), Loại sản phẩm (% lợi nhuận), Sản phẩm, Nhà cung cấp, Dịch vụ.
 """
 import sqlite3
 from datetime import datetime
 
 from .. import repositories as repo
-from ..utils import BusinessError, to_float
-
-SORTS_SHOP = {
-    "moi": "sp.MaSP DESC",
-    "gia-tang": "DonGiaBan ASC",
-    "gia-giam": "DonGiaBan DESC",
-    "ten": "sp.TenSP ASC",
-}
-SORT_LABELS = [
-    ("moi", "Mới nhất"),
-    ("gia-tang", "Giá tăng dần"),
-    ("gia-giam", "Giá giảm dần"),
-    ("ten", "Tên A → Z"),
-]
+from ..utils import BusinessError, to_float, validate_phone, validate_price
 
 
 def _now_str():
@@ -30,26 +17,32 @@ def lay_danh_sach_dvt(conn):
     return repo.list_units(conn)
 
 
-def luu_don_vi_tinh(conn, ma_dvt, ten_dvt, ma_nv):
+def luu_don_vi_tinh(conn, ma_dvt, ten_dvt, ma_nv, cho_phep_thap_phan=False):
     ten = (ten_dvt or "").strip()
     if not ten:
         raise BusinessError("Tên đơn vị tính không được để trống.")
     ma = (ma_dvt or "").strip().upper()
+    tp_flag = 1 if cho_phep_thap_phan else 0
+    tp_label = "Cho phép số thập phân" if tp_flag else "Chỉ số nguyên"
     try:
         if ma:
             old = repo.get_unit(conn, ma)
             if old is None:
                 raise BusinessError(f"Không tìm thấy đơn vị tính mã {ma}.")
-            repo.update_unit(conn, ma, ten)
-            if old["TenDVT"] != ten:
+            repo.update_unit(conn, ma, ten, tp_flag)
+            old_desc = f"{old['TenDVT']} ({'Thập phân' if old['ChoPhepThapPhan'] else 'Số nguyên'})"
+            new_desc = f"{ten} ({'Thập phân' if tp_flag else 'Số nguyên'})"
+            if old_desc != new_desc:
                 repo.insert_rule_log(
-                    conn, "Đơn vị tính", ma, old["TenDVT"], ten, _now_str(), ma_nv, "Cập nhật tên đơn vị tính"
+                    conn, "Đơn vị tính", ma, old_desc, new_desc, _now_str(), ma_nv,
+                    f"Cập nhật đơn vị tính ({tp_label})",
                 )
         else:
             ma = repo.next_code(conn, "DONVITINH", "MaDVT", "DVT", width=2)
-            repo.insert_unit(conn, ma, ten)
+            repo.insert_unit(conn, ma, ten, tp_flag)
             repo.insert_rule_log(
-                conn, "Đơn vị tính", ma, None, ten, _now_str(), ma_nv, "Thêm mới đơn vị tính"
+                conn, "Đơn vị tính", ma, None, f"{ten} ({tp_label})", _now_str(), ma_nv,
+                "Thêm mới đơn vị tính",
             )
         conn.commit()
         return ma
@@ -75,7 +68,7 @@ def lay_loai_sp(conn, ma_loai):
 
 
 def luu_loai_san_pham(conn, ma_loai, ten_loai, ma_dvt, phan_tram_pct, ma_nv):
-    """Nhận phan_tram_pct ở dạng % (VD: 15), lưu thập phân (0.15) theo thiết kế bảng LOAISANPHAM."""
+    """Nhận phan_tram_pct ở dạng % (VD: 15), lưu thập phân (0.15)."""
     ten = (ten_loai or "").strip()
     if not ten:
         raise BusinessError("Tên loại sản phẩm không được để trống.")
@@ -83,7 +76,7 @@ def luu_loai_san_pham(conn, ma_loai, ten_loai, ma_dvt, phan_tram_pct, ma_nv):
         raise BusinessError("Vui lòng chọn đơn vị tính hợp lệ.")
     pt_val = to_float(phan_tram_pct)
     if pt_val is None or pt_val < 0 or pt_val > 500:
-        raise BusinessError("Tỷ lệ phần trăm lợi nhuận phải từ 0% đến 500%.")
+        raise BusinessError("Tỷ lệ phần trăm lợi nhuận phải nằm trong khoảng từ 0% đến 500%.")
     pt_decimal = round(pt_val / 100.0, 6)
     ma = (ma_loai or "").strip().upper()
     try:
@@ -91,6 +84,11 @@ def luu_loai_san_pham(conn, ma_loai, ten_loai, ma_dvt, phan_tram_pct, ma_nv):
             old = repo.get_category(conn, ma)
             if old is None:
                 raise BusinessError(f"Không tìm thấy loại sản phẩm mã {ma}.")
+            if old["MaDVT"] != ma_dvt and repo.count_category_transactions(conn, ma) > 0:
+                raise BusinessError(
+                    f"Loại sản phẩm “{old['TenLoaiSP']}” đã có sản phẩm phát sinh chứng từ mua/bán/kiểm kê, "
+                    "không thể đổi đơn vị tính để tránh sai lệch tồn kho."
+                )
             repo.update_category(conn, ma, ten, ma_dvt, pt_decimal)
             old_desc = f"{old['TenLoaiSP']} | ĐVT: {old['MaDVT']} | Lợi nhuận: {round(old['PhanTramLoiNhuan']*100, 2):g}%"
             new_desc = f"{ten} | ĐVT: {ma_dvt} | Lợi nhuận: {pt_val:g}%"
@@ -125,23 +123,6 @@ def lay_san_pham(conn, ma_sp):
     return repo.get_product(conn, ma_sp)
 
 
-def tra_cuu_san_pham_cua_hang(conn, q="", ma_loai="", sort="moi", con_hang=False):
-    order_by = SORTS_SHOP.get(sort, SORTS_SHOP["moi"])
-    return repo.list_products(
-        conn, q=q, ma_loai=ma_loai, only_visible=True, only_in_stock=con_hang, order_by=order_by
-    )
-
-
-def lay_san_pham_noi_bat(conn, limit=8):
-    return repo.list_products(
-        conn, only_visible=True, only_in_stock=True, order_by="sp.MaSP DESC", limit=limit
-    )
-
-
-def lay_san_pham_lien_quan(conn, ma_loai, exclude_ma_sp, limit=4):
-    return repo.list_related_products(conn, ma_loai, exclude_ma_sp, limit=limit)
-
-
 def tra_cuu_san_pham_quan_ly(conn, q="", ma_loai="", tinh_trang="", stock_filter="", min_ton=2):
     return repo.list_products(
         conn, q=q, ma_loai=ma_loai, tinh_trang=tinh_trang,
@@ -159,27 +140,38 @@ def luu_san_pham(conn, ma_sp_hien_tai, form_data, uploaded_image=None):
     ma_nhap = (form_data.get("MaSP") or "").strip().upper()
     ten = (form_data.get("TenSP") or "").strip()
     ma_loai = (form_data.get("MaLoaiSP") or "").strip()
-    don_gia_mua = to_float(form_data.get("DonGiaMua"), 0)
     tinh_trang = form_data.get("TinhTrang") or "Đang kinh doanh"
     if tinh_trang not in ("Đang kinh doanh", "Ngừng kinh doanh"):
         tinh_trang = "Đang kinh doanh"
 
     if not ten:
-        raise BusinessError("Vui lòng nhập tên sản phẩm.")
+        raise BusinessError("Trường “Tên sản phẩm” là bắt buộc, không được để trống.")
     if not ma_loai or repo.get_category(conn, ma_loai) is None:
-        raise BusinessError("Vui lòng chọn loại sản phẩm hợp lệ.")
-    if don_gia_mua is None or don_gia_mua < 0:
-        raise BusinessError("Đơn giá mua phải là số không âm.")
+        raise BusinessError("Trường “Loại sản phẩm” là bắt buộc, vui lòng chọn loại hợp lệ.")
+    don_gia_mua = validate_price(form_data.get("DonGiaMua", 0), label="Đơn giá mua hiện hành", allow_zero=True)
 
-    hien_thi = 1 if (form_data.get("HienThi") == "1" and tinh_trang == "Đang kinh doanh") else 0
     existing = repo.get_product(conn, ma_sp_hien_tai) if ma_sp_hien_tai else None
+    dup_name = repo.get_product_by_name(conn, ten, exclude_ma_sp=(existing["MaSP"] if existing else None))
+    if dup_name is not None:
+        raise BusinessError(f"Tên sản phẩm “{ten}” đã trùng với mã {dup_name['MaSP']}.")
+
+    if existing is not None and existing["MaLoaiSP"] != ma_loai and existing["DaPhatSinh"]:
+        old_cat = repo.get_category(conn, existing["MaLoaiSP"])
+        new_cat = repo.get_category(conn, ma_loai)
+        if old_cat and new_cat and old_cat["MaDVT"] != new_cat["MaDVT"]:
+            raise BusinessError(
+                f"Sản phẩm “{existing['TenSP']}” đã phát sinh giao dịch theo ĐVT “{old_cat['TenDVT']}”, "
+                f"không thể chuyển sang loại sản phẩm có ĐVT khác (“{new_cat['TenDVT']}”)."
+            )
+
+    hien_thi = 1 if tinh_trang == "Đang kinh doanh" else 0
     hinh_chon = (form_data.get("HinhAnhChon") or "").strip()
-    hinh = uploaded_image or hinh_chon or (existing["HinhAnh"] if existing else "img/products/gem.svg")
+    hinh = uploaded_image or hinh_chon or (existing["HinhAnh"] if existing else "img/products/ring-solitaire.jpg")
 
     payload = {
         "TenSP": ten,
         "MaLoaiSP": ma_loai,
-        "DonGiaMua": round(don_gia_mua, 2),
+        "DonGiaMua": don_gia_mua,
         "TinhTrang": tinh_trang,
         "ChatLieu": (form_data.get("ChatLieu") or "").strip() or None,
         "TuoiVang": (form_data.get("TuoiVang") or "").strip() or None,
@@ -241,16 +233,24 @@ def lay_danh_sach_ncc(conn, q="", tinh_trang=""):
 def luu_nha_cung_cap(conn, ma_ncc, ten, dia_chi, sdt, tinh_trang):
     ten = (ten or "").strip()
     if not ten:
-        raise BusinessError("Vui lòng nhập tên nhà cung cấp.")
+        raise BusinessError("Trường “Tên nhà cung cấp” là bắt buộc, không được để trống.")
+    sdt_chuan = validate_phone(sdt, required=True, label="Số điện thoại nhà cung cấp")
+    dia_chi_clean = (dia_chi or "").strip() or None
     tt = tinh_trang if tinh_trang in ("Đang hợp tác", "Ngừng hợp tác") else "Đang hợp tác"
     ma = (ma_ncc or "").strip().upper()
-    if ma and repo.get_supplier(conn, ma) is not None:
-        repo.update_supplier(conn, ma, ten, (dia_chi or "").strip() or None, (sdt or "").strip() or None, tt)
+    existing = repo.get_supplier(conn, ma) if ma else None
+
+    dup = repo.get_supplier_by_name(conn, ten, exclude_ma_ncc=(existing["MaNCC"] if existing else None))
+    if dup is not None:
+        raise BusinessError(f"Tên nhà cung cấp “{ten}” đã tồn tại (mã {dup['MaNCC']}).")
+
+    if existing is not None:
+        repo.update_supplier(conn, ma, ten, dia_chi_clean, sdt_chuan, tt)
     else:
         ma = ma or repo.next_code(conn, "NHACUNGCAP", "MaNCC", "NCC", width=3)
         if repo.get_supplier(conn, ma) is not None:
             raise BusinessError(f"Mã nhà cung cấp “{ma}” đã tồn tại.")
-        repo.insert_supplier(conn, ma, ten, (dia_chi or "").strip() or None, (sdt or "").strip() or None, tt)
+        repo.insert_supplier(conn, ma, ten, dia_chi_clean, sdt_chuan, tt)
     conn.commit()
     return ma
 
@@ -276,17 +276,15 @@ def lay_danh_sach_dich_vu(conn, q="", tinh_trang=""):
 
 def luu_dich_vu(conn, ma_dv, ten_dv, don_gia, tinh_trang, ma_nv):
     ten = (ten_dv or "").strip()
-    dg = to_float(don_gia)
     if not ten:
-        raise BusinessError("Tên dịch vụ không được để trống.")
-    if dg is None or dg < 0:
-        raise BusinessError("Đơn giá cơ bản phải là số không âm.")
+        raise BusinessError("Trường “Tên dịch vụ” là bắt buộc, không được để trống.")
+    dg = validate_price(don_gia, label="Đơn giá cơ bản dịch vụ", allow_zero=True)
     tt = tinh_trang if tinh_trang in ("Đang hoạt động", "Ngừng hoạt động") else "Đang hoạt động"
     ma = (ma_dv or "").strip().upper()
     try:
         if ma and repo.get_service(conn, ma) is not None:
             old = repo.get_service(conn, ma)
-            repo.update_service(conn, ma, ten, round(dg, 2), tt)
+            repo.update_service(conn, ma, ten, dg, tt)
             old_desc = f"{old['TenDichVu']} | {old['DonGiaCoBan']:,.0f} ₫ | {old['TinhTrang']}"
             new_desc = f"{ten} | {dg:,.0f} ₫ | {tt}"
             if old_desc != new_desc:
@@ -298,7 +296,7 @@ def luu_dich_vu(conn, ma_dv, ten_dv, don_gia, tinh_trang, ma_nv):
             ma = ma or repo.next_code(conn, "DICHVU", "MaDichVu", "DV", width=3)
             if repo.get_service(conn, ma) is not None:
                 raise BusinessError(f"Mã dịch vụ “{ma}” đã tồn tại.")
-            repo.insert_service(conn, ma, ten, round(dg, 2), tt)
+            repo.insert_service(conn, ma, ten, dg, tt)
             repo.insert_rule_log(
                 conn, "Dịch vụ", ma, None, f"{ten} | {dg:,.0f} ₫", _now_str(), ma_nv,
                 "Thêm mới dịch vụ",

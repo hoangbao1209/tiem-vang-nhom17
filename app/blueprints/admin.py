@@ -1,4 +1,6 @@
-"""Tầng Điều khiển Quản lý Cửa hàng (Presentation Controller – KHÔNG chứa SQL trực tiếp)."""
+"""Tầng Điều khiển Quản lý Cửa hàng SevenTeen Jewellers (Presentation Controller – KHÔNG chứa SQL trực tiếp).
+Phân quyền chặt chẽ theo 3 vai trò: QuanLy, NhanVienBanHang, NhanVienKho.
+"""
 import os
 import uuid
 from datetime import date
@@ -9,6 +11,7 @@ from flask import (
     current_app,
     flash,
     g,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -17,14 +20,22 @@ from flask import (
 )
 from werkzeug.utils import secure_filename
 
-from ..auth import can_revert_service, is_manager, login_required, manager_required
+from ..auth import can_revert_service, has_perm, is_manager, login_required, manager_required, perm_required
 from ..db import get_db
 from ..services import catalog as cat_svc
 from ..services import inventory as inv_svc
 from ..services import reports as rep_svc
 from ..services import settings as set_svc
 from ..services import vouchers as vou_svc
-from ..utils import BusinessError, format_pct_num, rows_from_form, to_int, validate_ngay_lap
+from ..utils import (
+    BusinessError,
+    format_pct_num,
+    format_qty,
+    rows_from_form,
+    to_int,
+    validate_date_range,
+    validate_ngay_lap,
+)
 
 bp = Blueprint("admin", __name__, url_prefix="/quan-ly")
 
@@ -62,25 +73,38 @@ def _save_uploaded_image(file_storage):
     return f"uploads/{new_name}"
 
 
-# ------------------------------------------------------------------ 1. TỔNG QUAN
+def _min_ton(db):
+    ts = set_svc.lay_tham_so(db)
+    return int(ts["NguongCanhBaoTon"]) if ts is not None else 2
+
+
+# ------------------------------------------------------------------ 1. TỔNG QUAN THEO VAI TRÒ
 @bp.route("/")
 @login_required
 def dashboard():
-    min_ton = current_app.config["STORE_INFO"].get("NguongCanhBaoTon", 2)
-    data = rep_svc.lay_du_lieu_tong_quan(get_db(), min_ton=min_ton)
+    db = get_db()
+    data = rep_svc.lay_du_lieu_tong_quan(db, min_ton=_min_ton(db), vai_tro=g.user["VaiTro"])
     return render_template("admin/dashboard.html", **data)
 
 
-# ------------------------------------------------------------------ 2. PHIẾU MUA HÀNG
+# ------------------------------------------------------------------ 2. PHIẾU MUA HÀNG (Quản lý & NV Kho)
 @bp.route("/phieu-mua")
-@login_required
+@perm_required("purchases")
 def purchases():
     db = get_db()
     q = request.args.get("q", "").strip()
     ma_ncc = request.args.get("ma_ncc", "").strip()
+    trang_thai = request.args.get("trang_thai", "").strip()
     tu_ngay = request.args.get("tu_ngay", "").strip()
     den_ngay = request.args.get("den_ngay", "").strip()
-    rows, tong = vou_svc.lay_danh_sach_phieu_mua(db, q=q, ma_ncc=ma_ncc, tu_ngay=tu_ngay, den_ngay=den_ngay)
+    try:
+        tu_ngay, den_ngay = validate_date_range(tu_ngay, den_ngay)
+    except BusinessError as e:
+        flash(str(e), "error")
+        tu_ngay, den_ngay = "", ""
+    rows, tong = vou_svc.lay_danh_sach_phieu_mua(
+        db, q=q, ma_ncc=ma_ncc, trang_thai=trang_thai, tu_ngay=tu_ngay, den_ngay=den_ngay
+    )
     suppliers = cat_svc.lay_danh_sach_ncc(db)
     return render_template(
         "admin/purchases.html",
@@ -89,13 +113,14 @@ def purchases():
         suppliers=suppliers,
         q=q,
         ma_ncc=ma_ncc,
+        trang_thai=trang_thai,
         tu_ngay=tu_ngay,
         den_ngay=den_ngay,
     )
 
 
 @bp.route("/phieu-mua/lap", methods=["GET", "POST"])
-@login_required
+@perm_required("purchases")
 def purchase_create():
     db = get_db()
     suppliers = cat_svc.lay_danh_sach_ncc(db, tinh_trang="Đang hợp tác")
@@ -107,7 +132,6 @@ def purchase_create():
         ghi_chu = request.form.get("GhiChu", "").strip()
         items = rows_from_form(request.form, ["MaSP", "SoLuong", "DonGia"])
         try:
-            ngay_lap = validate_ngay_lap(ngay_lap)
             so_phieu = vou_svc.tao_phieu_mua(db, ma_ncc, ngay_lap, items, ghi_chu=ghi_chu, ma_nv=g.user["MaNV"])
         except BusinessError as e:
             flash(str(e), "error")
@@ -115,38 +139,101 @@ def purchase_create():
             flash(f"Đã lập phiếu mua hàng {so_phieu} và cập nhật tăng tồn kho.", "success")
             return redirect(url_for("admin.purchase_detail", so_phieu=so_phieu))
 
-    return render_template("admin/purchase_form.html", suppliers=suppliers, products=products)
+    return render_template("admin/purchase_form.html", suppliers=suppliers, products=products, edit_voucher=None, edit_lines=[])
+
+
+@bp.route("/phieu-mua/<so_phieu>/sua", methods=["GET", "POST"])
+@perm_required("purchases_edit")
+def purchase_edit(so_phieu):
+    db = get_db()
+    p, lines = vou_svc.lay_phieu_mua(db, so_phieu)
+    if p is None:
+        abort(404)
+    if p["TrangThai"] == vou_svc.TT_HUY:
+        flash("Phiếu mua hàng đã hủy nên không thể chỉnh sửa.", "error")
+        return redirect(url_for("admin.purchase_detail", so_phieu=so_phieu))
+
+    suppliers = cat_svc.lay_danh_sach_ncc(db)
+    products = cat_svc.tra_cuu_san_pham_quan_ly(db)
+
+    if request.method == "POST":
+        ma_ncc = (request.form.get("MaNCC") or "").strip()
+        ngay_lap = request.form.get("NgayLap", "")
+        ghi_chu = request.form.get("GhiChu", "").strip()
+        items = rows_from_form(request.form, ["MaSP", "SoLuong", "DonGia"])
+        try:
+            vou_svc.sua_phieu_mua(
+                db, so_phieu, ma_ncc, ngay_lap, items,
+                ghi_chu=ghi_chu, ma_nv=g.user["MaNV"], is_manager=is_manager(),
+            )
+        except BusinessError as e:
+            flash(str(e), "error")
+        else:
+            flash(f"Đã cập nhật phiếu mua hàng {so_phieu} và tính lại tồn kho thành công.", "success")
+            return redirect(url_for("admin.purchase_detail", so_phieu=so_phieu))
+
+    return render_template(
+        "admin/purchase_form.html",
+        suppliers=suppliers,
+        products=products,
+        edit_voucher=p,
+        edit_lines=lines,
+    )
+
+
+@bp.route("/phieu-mua/<so_phieu>/huy", methods=["POST"])
+@perm_required("purchases_cancel")
+def purchase_cancel(so_phieu):
+    ly_do = request.form.get("LyDoHuy", "").strip()
+    try:
+        vou_svc.huy_phieu_mua(get_db(), so_phieu, ly_do, ma_nv=g.user["MaNV"], is_manager=is_manager())
+        flash(f"Đã hủy phiếu mua hàng {so_phieu} và điều chỉnh trừ lại tồn kho.", "info")
+    except BusinessError as e:
+        flash(str(e), "error")
+    return redirect(url_for("admin.purchase_detail", so_phieu=so_phieu))
 
 
 @bp.route("/phieu-mua/<so_phieu>")
-@login_required
+@perm_required("purchases")
 def purchase_detail(so_phieu):
-    p, lines = vou_svc.lay_phieu_mua(get_db(), so_phieu)
+    db = get_db()
+    p, lines = vou_svc.lay_phieu_mua(db, so_phieu)
     if p is None:
         abort(404)
-    return render_template("admin/purchase_detail.html", p=p, lines=lines)
+    is_locked = inv_svc.kiem_tra_ky_khoa_ngay(db, p["NgayLap"])
+    return render_template(
+        "admin/purchase_detail.html",
+        p=p,
+        lines=lines,
+        is_locked=is_locked,
+        can_edit=(has_perm("purchases_edit") and p["TrangThai"] == vou_svc.TT_HOAN_TAT and not is_locked),
+        can_cancel=(has_perm("purchases_cancel") and p["TrangThai"] == vou_svc.TT_HOAN_TAT and not is_locked),
+    )
 
 
-# ------------------------------------------------------------------ 3. PHIẾU BÁN HÀNG
+# ------------------------------------------------------------------ 3. PHIẾU BÁN HÀNG (Quản lý & NV Bán hàng)
 @bp.route("/phieu-ban")
-@login_required
+@perm_required("sales")
 def sales():
     q = request.args.get("q", "").strip()
-    nguon = request.args.get("nguon", "").strip()
     trang_thai = request.args.get("trang_thai", "").strip()
     pttt = request.args.get("pttt", "").strip()
     tu_ngay = request.args.get("tu_ngay", "").strip()
     den_ngay = request.args.get("den_ngay", "").strip()
+    try:
+        tu_ngay, den_ngay = validate_date_range(tu_ngay, den_ngay)
+    except BusinessError as e:
+        flash(str(e), "error")
+        tu_ngay, den_ngay = "", ""
 
     rows, tong = vou_svc.lay_danh_sach_phieu_ban(
-        get_db(), q=q, nguon=nguon, trang_thai=trang_thai, pttt=pttt, tu_ngay=tu_ngay, den_ngay=den_ngay
+        get_db(), q=q, trang_thai=trang_thai, pttt=pttt, tu_ngay=tu_ngay, den_ngay=den_ngay
     )
     return render_template(
         "admin/sales.html",
         rows=rows,
         tong=tong,
         q=q,
-        nguon=nguon,
         trang_thai=trang_thai,
         pttt=pttt,
         tu_ngay=tu_ngay,
@@ -155,11 +242,12 @@ def sales():
 
 
 @bp.route("/phieu-ban/lap", methods=["GET", "POST"])
-@login_required
+@perm_required("sales")
 def sale_create():
     db = get_db()
     products = cat_svc.lay_san_pham_dang_kinh_doanh(db, only_in_stock=True)
     customers = rep_svc.lay_danh_sach_khach_hang(db)
+    min_ton = _min_ton(db)
 
     if request.method == "POST":
         khach = {
@@ -173,7 +261,6 @@ def sale_create():
         so_tien_nhan = request.form.get("SoTienNhan", "")
         items = rows_from_form(request.form, ["MaSP", "SoLuong"])
         try:
-            ngay_lap = validate_ngay_lap(ngay_lap)
             so_phieu = vou_svc.tao_phieu_ban(
                 db,
                 khach,
@@ -189,51 +276,128 @@ def sale_create():
         except BusinessError as e:
             flash(str(e), "error")
         else:
-            flash(f"Đã lập phiếu bán hàng {so_phieu} và cập nhật tồn kho.", "success")
+            flash(f"Đã lập phiếu bán hàng {so_phieu} và cập nhật giảm tồn kho.", "success")
             return redirect(url_for("admin.sale_detail", so_phieu=so_phieu))
 
-    return render_template("admin/sale_form.html", products=products, customers=customers)
+    return render_template(
+        "admin/sale_form.html",
+        products=products,
+        customers=customers,
+        min_ton=min_ton,
+        edit_voucher=None,
+        edit_lines=[],
+        old_qty_map={},
+    )
+
+
+@bp.route("/phieu-ban/<so_phieu>/sua", methods=["GET", "POST"])
+@perm_required("sales_edit")
+def sale_edit(so_phieu):
+    db = get_db()
+    p, lines = vou_svc.lay_phieu_ban(db, so_phieu)
+    if p is None:
+        abort(404)
+    if p["TrangThai"] == vou_svc.TT_HUY:
+        flash("Phiếu bán hàng đã hủy nên không thể chỉnh sửa.", "error")
+        return redirect(url_for("admin.sale_detail", so_phieu=so_phieu))
+
+    old_qty_map = {ln["MaSP"]: float(ln["SoLuong"]) for ln in lines}
+    all_products = cat_svc.tra_cuu_san_pham_quan_ly(db)
+    products = [
+        sp for sp in all_products
+        if (sp["TinhTrang"] == "Đang kinh doanh" and sp["SoLuongTon"] > 0) or sp["MaSP"] in old_qty_map
+    ]
+    customers = rep_svc.lay_danh_sach_khach_hang(db)
+    min_ton = _min_ton(db)
+
+    if request.method == "POST":
+        khach = {
+            "ten": request.form.get("TenKH", ""),
+            "sdt": request.form.get("SoDienThoai", ""),
+            "dia_chi": request.form.get("DiaChi", ""),
+        }
+        ngay_lap = request.form.get("NgayLap", "")
+        ghi_chu = request.form.get("GhiChu", "").strip()
+        pttt = request.form.get("PhuongThucThanhToan", "Tiền mặt")
+        so_tien_nhan = request.form.get("SoTienNhan", "")
+        items = rows_from_form(request.form, ["MaSP", "SoLuong"])
+        try:
+            vou_svc.sua_phieu_ban(
+                db, so_phieu, khach, items, ngay_lap,
+                ghi_chu=ghi_chu, ma_nv=g.user["MaNV"], pttt=pttt,
+                so_tien_nhan=so_tien_nhan, is_manager=is_manager(),
+            )
+        except BusinessError as e:
+            flash(str(e), "error")
+        else:
+            flash(f"Đã cập nhật phiếu bán hàng {so_phieu} và điều chỉnh tồn kho.", "success")
+            return redirect(url_for("admin.sale_detail", so_phieu=so_phieu))
+
+    return render_template(
+        "admin/sale_form.html",
+        products=products,
+        customers=customers,
+        min_ton=min_ton,
+        edit_voucher=p,
+        edit_lines=lines,
+        old_qty_map=old_qty_map,
+    )
 
 
 @bp.route("/phieu-ban/<so_phieu>")
-@login_required
+@perm_required("sales")
 def sale_detail(so_phieu):
-    p, lines = vou_svc.lay_phieu_ban(get_db(), so_phieu)
+    db = get_db()
+    p, lines = vou_svc.lay_phieu_ban(db, so_phieu)
     if p is None:
         abort(404)
-    return render_template("admin/sale_detail.html", p=p, lines=lines)
+    is_locked = inv_svc.kiem_tra_ky_khoa_ngay(db, p["NgayLap"])
+    return render_template(
+        "admin/sale_detail.html",
+        p=p,
+        lines=lines,
+        is_locked=is_locked,
+        can_edit=(has_perm("sales_edit") and p["TrangThai"] != vou_svc.TT_HUY and not is_locked),
+        can_cancel=(has_perm("sales_cancel") and p["TrangThai"] != vou_svc.TT_HUY and not is_locked),
+    )
 
 
 @bp.route("/phieu-ban/<so_phieu>/hoan-tat", methods=["POST"])
-@login_required
+@perm_required("sales")
 def sale_complete(so_phieu):
     try:
         vou_svc.hoan_tat_phieu_ban(get_db(), so_phieu, g.user["MaNV"])
-        flash(f"Đã xác nhận hoàn tất đơn hàng {so_phieu}.", "success")
+        flash(f"Đã xác nhận hoàn tất phiếu bán hàng {so_phieu}.", "success")
     except BusinessError as e:
         flash(str(e), "error")
     return redirect(request.referrer or url_for("admin.sale_detail", so_phieu=so_phieu))
 
 
 @bp.route("/phieu-ban/<so_phieu>/huy", methods=["POST"])
-@login_required
+@perm_required("sales_cancel")
 def sale_cancel(so_phieu):
+    ly_do = request.form.get("LyDoHuy", "").strip()
     try:
-        vou_svc.huy_phieu_ban(get_db(), so_phieu)
+        vou_svc.huy_phieu_ban(get_db(), so_phieu, ly_do_huy=ly_do, ma_nv=g.user["MaNV"], is_manager=is_manager())
         flash(f"Đã hủy phiếu bán hàng {so_phieu} và hoàn lại số lượng tồn kho.", "info")
     except BusinessError as e:
         flash(str(e), "error")
-    return redirect(request.referrer or url_for("admin.sale_detail", so_phieu=so_phieu))
+    return redirect(url_for("admin.sale_detail", so_phieu=so_phieu))
 
 
-# ------------------------------------------------------------------ 4. PHIẾU DỊCH VỤ & TIẾN ĐỘ
+# ------------------------------------------------------------------ 4. PHIẾU DỊCH VỤ & TIẾN ĐỘ (Quản lý & NV Bán hàng)
 @bp.route("/phieu-dich-vu")
-@login_required
+@perm_required("services")
 def services_vouchers():
     q = request.args.get("q", "").strip()
     tinh_trang = request.args.get("tinh_trang", "").strip()
     tu_ngay = request.args.get("tu_ngay", "").strip()
     den_ngay = request.args.get("den_ngay", "").strip()
+    try:
+        tu_ngay, den_ngay = validate_date_range(tu_ngay, den_ngay)
+    except BusinessError as e:
+        flash(str(e), "error")
+        tu_ngay, den_ngay = "", ""
     rows, tong = vou_svc.lay_danh_sach_phieu_dich_vu(
         get_db(), q=q, tinh_trang=tinh_trang, tu_ngay=tu_ngay, den_ngay=den_ngay
     )
@@ -249,7 +413,7 @@ def services_vouchers():
 
 
 @bp.route("/phieu-dich-vu/tien-do")
-@login_required
+@perm_required("service_status")
 def service_status_board():
     tt = request.args.get("tinh_trang", vou_svc.DV_CHUA_GIAO).strip()
     q = request.args.get("q", "").strip()
@@ -264,7 +428,7 @@ def service_status_board():
 
 
 @bp.route("/phieu-dich-vu/lap", methods=["GET", "POST"])
-@login_required
+@perm_required("services")
 def service_create():
     db = get_db()
     service_types = cat_svc.lay_danh_sach_dich_vu(db, tinh_trang="Đang hoạt động")
@@ -282,7 +446,6 @@ def service_create():
             request.form, ["MaDichVu", "ChiPhiRieng", "SoLuong", "TraTruoc", "NgayGiaoDuKien", "GhiChu"]
         )
         try:
-            ngay_lap = validate_ngay_lap(ngay_lap)
             so_phieu = vou_svc.tao_phieu_dich_vu(
                 db, khach, items, ngay_lap, ma_nv=g.user["MaNV"], hinh_thuc=hinh_thuc
             )
@@ -297,27 +460,97 @@ def service_create():
         service_types=service_types,
         customers=customers,
         ti_le_tra_truoc=ti_le_pct,
+        edit_voucher=None,
+        edit_lines=[],
+        edit_hinh_thuc="Tiền mặt",
     )
 
 
-@bp.route("/phieu-dich-vu/<so_phieu>")
-@login_required
-def service_detail(so_phieu):
-    p, lines, receipts, logs = vou_svc.lay_phieu_dich_vu(get_db(), so_phieu)
+@bp.route("/phieu-dich-vu/<so_phieu>/sua", methods=["GET", "POST"])
+@perm_required("services_edit")
+def service_edit(so_phieu):
+    db = get_db()
+    p, lines, receipts, _logs = vou_svc.lay_phieu_dich_vu(db, so_phieu)
     if p is None:
         abort(404)
+    if p["TrangThai"] == vou_svc.TT_HUY:
+        flash("Phiếu dịch vụ đã hủy, không thể chỉnh sửa.", "error")
+        return redirect(url_for("admin.service_detail", so_phieu=so_phieu))
+
+    service_types = cat_svc.lay_danh_sach_dich_vu(db)
+    customers = rep_svc.lay_danh_sach_khach_hang(db)
+    ti_le_pct = format_pct_num(p["TiLeTraTruocApDung"])
+    edit_hinh_thuc = receipts[0]["HinhThucThanhToan"] if receipts else "Tiền mặt"
+
+    if request.method == "POST":
+        khach = {
+            "ten": request.form.get("TenKH", ""),
+            "sdt": request.form.get("SoDienThoai", ""),
+        }
+        ngay_lap = request.form.get("NgayLap", "")
+        hinh_thuc = request.form.get("HinhThucThanhToan", "Tiền mặt")
+        items = rows_from_form(
+            request.form, ["MaDichVu", "ChiPhiRieng", "SoLuong", "TraTruoc", "NgayGiaoDuKien", "GhiChu"]
+        )
+        try:
+            vou_svc.sua_phieu_dich_vu(
+                db, so_phieu, khach, items, ngay_lap,
+                ma_nv=g.user["MaNV"], hinh_thuc=hinh_thuc, is_manager=is_manager(),
+            )
+        except BusinessError as e:
+            flash(str(e), "error")
+        else:
+            flash(f"Đã cập nhật phiếu dịch vụ {so_phieu}.", "success")
+            return redirect(url_for("admin.service_detail", so_phieu=so_phieu))
+
+    return render_template(
+        "admin/service_form.html",
+        service_types=service_types,
+        customers=customers,
+        ti_le_tra_truoc=ti_le_pct,
+        edit_voucher=p,
+        edit_lines=lines,
+        edit_hinh_thuc=edit_hinh_thuc,
+    )
+
+
+@bp.route("/phieu-dich-vu/<so_phieu>/huy", methods=["POST"])
+@perm_required("services_cancel")
+def service_cancel(so_phieu):
+    ly_do = request.form.get("LyDoHuy", "").strip()
+    try:
+        vou_svc.huy_phieu_dich_vu(get_db(), so_phieu, ly_do, ma_nv=g.user["MaNV"], is_manager=is_manager())
+        flash(f"Đã hủy phiếu dịch vụ {so_phieu}.", "info")
+    except BusinessError as e:
+        flash(str(e), "error")
+    return redirect(url_for("admin.service_detail", so_phieu=so_phieu))
+
+
+@bp.route("/phieu-dich-vu/<so_phieu>")
+@perm_required("services")
+def service_detail(so_phieu):
+    db = get_db()
+    p, lines, receipts, logs = vou_svc.lay_phieu_dich_vu(db, so_phieu)
+    if p is None:
+        abort(404)
+    is_locked = inv_svc.kiem_tra_ky_khoa_ngay(db, p["NgayLap"])
+    has_delivered = any(ln["TinhTrang"] == vou_svc.DV_DA_GIAO for ln in lines)
+    has_post_receipt = any(r["LoaiThu"] == "Thu phần còn lại" for r in receipts)
     return render_template(
         "admin/service_detail.html",
         p=p,
         lines=lines,
         receipts=receipts,
         logs=logs,
+        is_locked=is_locked,
         can_revert=can_revert_service(),
+        can_edit=(has_perm("services_edit") and p["TrangThai"] != vou_svc.TT_HUY and not is_locked and not has_delivered and not has_post_receipt),
+        can_cancel=(has_perm("services_cancel") and p["TrangThai"] != vou_svc.TT_HUY and not is_locked and not has_delivered),
     )
 
 
 @bp.route("/phieu-dich-vu/cap-nhat/<int:ma_chi_tiet>", methods=["POST"])
-@login_required
+@perm_required("service_status")
 def service_deliver_line(ma_chi_tiet):
     tinh_trang_moi = request.form.get("TinhTrangMoi", vou_svc.DV_DA_GIAO)
     ly_do = request.form.get("LyDo", "")
@@ -340,7 +573,7 @@ def service_deliver_line(ma_chi_tiet):
 
 
 @bp.route("/phieu-dich-vu/<so_phieu>/thu-tien", methods=["POST"])
-@login_required
+@perm_required("services")
 def service_collect_payment(so_phieu):
     so_tien = request.form.get("SoTienThu")
     hinh_thuc = request.form.get("HinhThucThanhToan", "Tiền mặt")
@@ -357,14 +590,14 @@ def service_collect_payment(so_phieu):
 
 # ------------------------------------------------------------------ 5. TRA CỨU TỒN KHO & KIỂM KÊ KHO
 @bp.route("/ton-kho")
-@login_required
+@perm_required("inventory_lookup")
 def inventory_lookup():
     db = get_db()
     q = request.args.get("q", "").strip()
     loai = request.args.get("loai", "").strip()
     tinh_trang = request.args.get("tinh_trang", "").strip()
     muc_ton = request.args.get("muc_ton", "").strip()
-    min_ton = current_app.config["STORE_INFO"].get("NguongCanhBaoTon", 2)
+    min_ton = _min_ton(db)
 
     rows = cat_svc.tra_cuu_san_pham_quan_ly(
         db, q=q, ma_loai=loai, tinh_trang=tinh_trang, stock_filter=muc_ton, min_ton=min_ton
@@ -385,43 +618,86 @@ def inventory_lookup():
 
 
 @bp.route("/kiem-ke")
-@login_required
+@perm_required("stocktakes")
 def stocktakes():
     rows = inv_svc.lay_danh_sach_kiem_ke(get_db())
     return render_template("admin/stocktakes.html", rows=rows)
 
 
+@bp.route("/kiem-ke/ton-tai-ngay")
+@perm_required("stocktakes")
+def stocktake_stock_as_of():
+    """API nội bộ trả về tồn kho hệ thống chính xác tại ngày kiểm kê được chọn (kể cả ngày quá khứ)."""
+    db = get_db()
+    ngay_raw = request.args.get("ngay", date.today().isoformat()).strip()
+    try:
+        ngay = validate_ngay_lap(ngay_raw, "Ngày kiểm kê")
+        locked = inv_svc.kiem_tra_ky_khoa_ngay(db, ngay)
+        rows = inv_svc.lay_ton_kho_tai_ngay(db, ngay)
+    except BusinessError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    return jsonify({
+        "ok": True,
+        "ngay": ngay,
+        "locked": locked,
+        "items": [
+            {
+                "MaSP": r["MaSP"],
+                "TonTaiNgay": r["TonTaiNgay"],
+                "TonText": format_qty(r["TonTaiNgay"]),
+                "ChoPhepThapPhan": int(r["ChoPhepThapPhan"]),
+            }
+            for r in rows
+        ],
+    })
+
+
 @bp.route("/kiem-ke/lap", methods=["GET", "POST"])
-@login_required
+@perm_required("stocktakes")
 def stocktake_create():
     db = get_db()
-    products = cat_svc.tra_cuu_san_pham_quan_ly(db)
+    ngay_chon = request.args.get("ngay", date.today().isoformat()).strip() or date.today().isoformat()
     if request.method == "POST":
-        ngay = request.form.get("NgayKiemKe", "")
+        ngay_chon = request.form.get("NgayKiemKe", date.today().isoformat()).strip() or date.today().isoformat()
         ghi_chu = request.form.get("GhiChu", "").strip()
         items = rows_from_form(request.form, ["MaSP", "TonThucTe", "LyDoChenhLech"])
         try:
-            ngay = validate_ngay_lap(ngay, "Ngày kiểm kê")
-            so_kk = inv_svc.tao_phieu_kiem_ke(db, ngay, items, ma_nv=g.user["MaNV"], ghi_chu=ghi_chu)
+            so_kk = inv_svc.tao_phieu_kiem_ke(db, ngay_chon, items, ma_nv=g.user["MaNV"], ghi_chu=ghi_chu)
         except BusinessError as e:
             flash(str(e), "error")
         else:
-            flash(f"Đã lưu phiếu kiểm kê kho {so_kk}.", "success")
+            flash(f"Đã lưu phiếu kiểm kê kho {so_kk} (đối chiếu tồn hệ thống tại ngày {ngay_chon}).", "success")
             return redirect(url_for("admin.stocktake_detail", so_phieu_kk=so_kk))
-    return render_template("admin/stocktake_form.html", products=products)
+
+    try:
+        ngay_hop_le = validate_ngay_lap(ngay_chon, "Ngày kiểm kê")
+    except BusinessError as e:
+        flash(str(e), "error")
+        ngay_hop_le = date.today().isoformat()
+
+    products = inv_svc.lay_ton_kho_tai_ngay(db, ngay_hop_le)
+    period_locked = inv_svc.kiem_tra_ky_khoa_ngay(db, ngay_hop_le)
+    return render_template(
+        "admin/stocktake_form.html",
+        products=products,
+        ngay_kiem_ke=ngay_hop_le,
+        period_locked=period_locked,
+    )
 
 
 @bp.route("/kiem-ke/<so_phieu_kk>")
-@login_required
+@perm_required("stocktakes")
 def stocktake_detail(so_phieu_kk):
-    p, lines = inv_svc.lay_phieu_kiem_ke(get_db(), so_phieu_kk)
+    db = get_db()
+    p, lines = inv_svc.lay_phieu_kiem_ke(db, so_phieu_kk)
     if p is None:
         abort(404)
-    return render_template("admin/stocktake_detail.html", p=p, lines=lines)
+    is_locked = inv_svc.kiem_tra_ky_khoa_ngay(db, p["NgayKiemKe"])
+    return render_template("admin/stocktake_detail.html", p=p, lines=lines, is_locked=is_locked)
 
 
 @bp.route("/kiem-ke/<so_phieu_kk>/xac-nhan", methods=["POST"])
-@manager_required
+@perm_required("stocktake_confirm")
 def stocktake_confirm(so_phieu_kk):
     try:
         inv_svc.xac_nhan_kiem_ke(get_db(), so_phieu_kk, g.user["MaNV"], is_manager=True)
@@ -433,7 +709,7 @@ def stocktake_confirm(so_phieu_kk):
 
 # ------------------------------------------------------------------ 6. BÁO CÁO & CHỐT / KHÓA KỲ
 @bp.route("/bao-cao-ton-kho")
-@login_required
+@perm_required("report_inventory")
 def report_inventory():
     today = date.today()
     thang = min(max(to_int(request.args.get("thang"), today.month) or today.month, 1), 12)
@@ -443,7 +719,7 @@ def report_inventory():
 
 
 @bp.route("/bao-cao-doanh-thu")
-@login_required
+@perm_required("report_revenue")
 def report_revenue():
     today = date.today()
     thang = min(max(to_int(request.args.get("thang"), today.month) or today.month, 1), 12)
@@ -453,7 +729,7 @@ def report_revenue():
 
 
 @bp.route("/chot-ky", methods=["POST"])
-@manager_required
+@perm_required("period_manage")
 def close_period():
     thang = to_int(request.form.get("thang"))
     nam = to_int(request.form.get("nam"))
@@ -468,7 +744,7 @@ def close_period():
 
 
 @bp.route("/khoa-ky", methods=["POST"])
-@manager_required
+@perm_required("period_manage")
 def lock_period():
     thang = to_int(request.form.get("thang"))
     nam = to_int(request.form.get("nam"))
@@ -476,7 +752,7 @@ def lock_period():
         if not thang or not nam or not (1 <= thang <= 12):
             raise BusinessError("Tháng hoặc năm khóa kỳ không hợp lệ.")
         rep_svc.khoa_ky_bao_cao(get_db(), thang, nam)
-        flash(f"Đã khóa sổ kỳ tháng {thang:02d}/{nam}. Không thể phát sinh thêm chứng từ vào kỳ này.", "success")
+        flash(f"Đã khóa sổ kỳ tháng {thang:02d}/{nam}. Mọi chứng từ và kiểm kê trong kỳ này đã bị chặn thay đổi.", "success")
     except BusinessError as e:
         flash(str(e), "error")
     return redirect(request.referrer or url_for("admin.report_inventory", thang=thang, nam=nam))
@@ -484,13 +760,13 @@ def lock_period():
 
 # ------------------------------------------------------------------ 7. DANH MỤC DÙNG CHUNG
 @bp.route("/san-pham")
-@login_required
+@perm_required("products")
 def products_admin():
     db = get_db()
     q = request.args.get("q", "").strip()
     loai = request.args.get("loai", "").strip()
     tinh_trang = request.args.get("tinh_trang", "").strip()
-    rows = cat_svc.tra_cuu_san_pham_quan_ly(db, q=q, ma_loai=loai, tinh_trang=tinh_trang)
+    rows = cat_svc.tra_cuu_san_pham_quan_ly(db, q=q, ma_loai=loai, tinh_trang=tinh_trang, min_ton=_min_ton(db))
     categories = cat_svc.lay_danh_sach_loai_sp(db)
     return render_template(
         "admin/products.html",
@@ -504,7 +780,7 @@ def products_admin():
 
 @bp.route("/san-pham/them", methods=["GET", "POST"])
 @bp.route("/san-pham/<ma_sp>/sua", methods=["GET", "POST"])
-@login_required
+@perm_required("products_manage")
 def product_edit(ma_sp=None):
     db = get_db()
     sp = cat_svc.lay_san_pham(db, ma_sp) if ma_sp else None
@@ -528,7 +804,7 @@ def product_edit(ma_sp=None):
 
 
 @bp.route("/san-pham/<ma_sp>/trang-thai", methods=["POST"])
-@login_required
+@perm_required("products_manage")
 def product_toggle_status(ma_sp):
     try:
         ten, moi = cat_svc.doi_trang_thai_san_pham(get_db(), ma_sp)
@@ -539,7 +815,7 @@ def product_toggle_status(ma_sp):
 
 
 @bp.route("/san-pham/<ma_sp>/xoa", methods=["POST"])
-@login_required
+@perm_required("products_manage")
 def product_delete(ma_sp):
     try:
         ten = cat_svc.xoa_san_pham(get_db(), ma_sp)
@@ -550,17 +826,20 @@ def product_delete(ma_sp):
 
 
 @bp.route("/loai-san-pham", methods=["GET", "POST"])
-@login_required
+@perm_required("categories")
 def categories_admin():
     db = get_db()
     if request.method == "POST":
-        if not is_manager():
-            flash("Chỉ Quản lý mới có quyền thay đổi quy định loại sản phẩm, đơn vị tính và % lợi nhuận.", "error")
-            return redirect(url_for("admin.categories_admin"))
         action = request.form.get("action")
         try:
             if action == "save_unit":
-                cat_svc.luu_don_vi_tinh(db, request.form.get("MaDVT"), request.form.get("TenDVT"), g.user["MaNV"])
+                cat_svc.luu_don_vi_tinh(
+                    db,
+                    request.form.get("MaDVT"),
+                    request.form.get("TenDVT"),
+                    g.user["MaNV"],
+                    cho_phep_thap_phan=(request.form.get("ChoPhepThapPhan") == "1"),
+                )
                 flash("Đã lưu đơn vị tính và ghi nhận nhật ký quy định.", "success")
             elif action == "delete_unit":
                 cat_svc.xoa_don_vi_tinh(db, request.form.get("MaDVT"))
@@ -586,18 +865,14 @@ def categories_admin():
         "admin/categories.html",
         categories=cat_svc.lay_danh_sach_loai_sp(db),
         units=cat_svc.lay_danh_sach_dvt(db),
-        can_edit_rules=is_manager(),
     )
 
 
 @bp.route("/loai-dich-vu", methods=["GET", "POST"])
-@login_required
+@perm_required("service_types")
 def service_types_admin():
     db = get_db()
     if request.method == "POST":
-        if not is_manager():
-            flash("Chỉ Quản lý mới có quyền thêm, sửa hoặc thay đổi đơn giá dịch vụ.", "error")
-            return redirect(url_for("admin.service_types_admin"))
         action = request.form.get("action")
         try:
             if action == "save":
@@ -627,15 +902,16 @@ def service_types_admin():
         q=q,
         tinh_trang=tt,
         ti_le_tra_truoc=ti_le_pct,
-        can_edit_rules=is_manager(),
     )
 
 
 @bp.route("/nha-cung-cap", methods=["GET", "POST"])
-@login_required
+@perm_required("suppliers")
 def suppliers_admin():
     db = get_db()
     if request.method == "POST":
+        if not has_perm("suppliers_manage"):
+            abort(403)
         action = request.form.get("action")
         try:
             if action == "save":
@@ -662,14 +938,25 @@ def suppliers_admin():
 
 
 @bp.route("/khach-hang")
-@login_required
+@perm_required("customers")
 def customers_admin():
     q = request.args.get("q", "").strip()
     rows = rep_svc.lay_danh_sach_khach_hang(get_db(), q=q)
     return render_template("admin/customers.html", rows=rows, q=q)
 
 
-# ------------------------------------------------------------------ 8. QUY ĐỊNH, TÀI KHOẢN & SAO LƯU
+@bp.route("/khach-hang/lich-su")
+@perm_required("customers")
+def customer_history():
+    ten = request.args.get("ten", "").strip()
+    sdt = request.args.get("sdt", "").strip()
+    if not ten and not sdt:
+        return redirect(url_for("admin.customers_admin"))
+    data = rep_svc.lay_lich_su_khach_hang(get_db(), ten_kh=ten, sdt=sdt)
+    return render_template("admin/customer_history.html", **data)
+
+
+# ------------------------------------------------------------------ 8. QUY ĐỊNH, TÀI KHOẢN & SAO LƯU (Chỉ Quản lý)
 @bp.route("/quy-dinh", methods=["GET", "POST"])
 @manager_required
 def settings_admin():
@@ -678,15 +965,10 @@ def settings_admin():
         action = request.form.get("action")
         try:
             if action == "save_thamso":
-                changed = set_svc.cap_nhat_ti_le_tra_truoc(
-                    db,
-                    request.form.get("TiLeTraTruoc"),
-                    g.user["MaNV"],
-                    request.form.get("GhiChu"),
-                )
+                changed = set_svc.cap_nhat_quy_dinh_he_thong(db, request.form, g.user["MaNV"])
                 flash(
-                    "Đã cập nhật tỷ lệ trả trước tối thiểu và lưu nhật ký." if changed
-                    else "Tỷ lệ trả trước không thay đổi.",
+                    "Đã cập nhật quy định hệ thống và ghi nhận nhật ký thay đổi." if changed
+                    else "Các thông số quy định không có thay đổi.",
                     "success" if changed else "info",
                 )
             elif action == "add_user":
@@ -699,6 +981,16 @@ def settings_admin():
                     co_quyen_chuyen_nguoc=(request.form.get("CoQuyenChuyenNguoc") == "1"),
                 )
                 flash(f"Đã tạo tài khoản nhân viên {ma}.", "success")
+            elif action == "change_role":
+                ten, changed = set_svc.cap_nhat_vai_tro_tai_khoan(
+                    db,
+                    request.form.get("MaNV"),
+                    request.form.get("VaiTro"),
+                    g.user["MaNV"],
+                    g.user["MaNV"],
+                )
+                if changed:
+                    flash(f"Đã cập nhật vai trò phân quyền cho {ten}.", "success")
             elif action == "toggle_user_revert":
                 ten, bat = set_svc.dao_quyen_chuyen_nguoc(db, request.form.get("MaNV"))
                 flash(f"Đã {'cấp' if bat else 'thu hồi'} quyền chuyển ngược dịch vụ cho {ten}.", "success")
@@ -715,9 +1007,10 @@ def settings_admin():
     tham_so = set_svc.lay_tham_so(db)
     return render_template(
         "admin/settings.html",
+        tham_so=tham_so,
         ti_le_pct=format_pct_num(tham_so["TiLeTraTruoc"]),
         users=set_svc.lay_danh_sach_nguoi_dung(db),
-        logs=set_svc.lay_nhat_ky_quy_dinh(db, limit=30),
+        logs=set_svc.lay_nhat_ky_quy_dinh(db, limit=40),
         backups=set_svc.lay_danh_sach_sao_luu(),
     )
 

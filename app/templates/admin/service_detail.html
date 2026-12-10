@@ -1,35 +1,68 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header no-print">
-  <h1>Chi tiết Phiếu dịch vụ {{ p.SoPhieuDV }}</h1>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;">
-    <button type="button" class="btn btn-outline" onclick="window.print()">🖨️ In phiếu dịch vụ</button>
-    <a class="btn btn-outline" href="{{ url_for('admin.service_status_board') }}">⏳ Bảng tình trạng</a>
-    <a class="btn btn-primary" href="{{ url_for('admin.service_create') }}">+ Lập phiếu mới</a>
-    <a class="btn btn-outline" href="{{ url_for('admin.services_vouchers') }}">← Danh sách</a>
+  <div>
+    <h1>Chi tiết Phiếu dịch vụ {{ p.SoPhieuDV }}</h1>
+    <div class="page-subtitle">
+      {% if is_locked %}
+        Kỳ kế toán đã khóa sổ — chứng từ chỉ được xem và in
+      {% elif p.TrangThai == 'Đã hủy' %}
+        Phiếu dịch vụ đã hủy — lý do: {{ p.LyDoHuy or 'Không ghi chú' }}
+      {% else %}
+        Theo dõi tiến độ bàn giao và thu tiền dịch vụ
+      {% endif %}
+    </div>
+  </div>
+  <div class="header-actions-group">
+    {% if can_edit %}
+      <a class="btn btn-outline" href="{{ url_for('admin.service_edit', so_phieu=p.SoPhieuDV) }}">{{ icon('edit', 'icon-sm') }} Sửa phiếu</a>
+    {% endif %}
+    <button type="button" class="btn btn-outline" onclick="window.print()">{{ icon('print', 'icon-sm') }} In phiếu</button>
+    <a class="btn btn-outline" href="{{ url_for('admin.service_status_board') }}">{{ icon('clock', 'icon-sm') }} Bảng tiến độ</a>
+    <a class="btn btn-outline" href="{{ url_for('admin.services_vouchers') }}">Danh sách</a>
   </div>
 </div>
 
-{% set con_phai_thu = p.TongTien - p.DaThu %}
+{% if can_cancel %}
+  <details class="cancel-panel no-print">
+    <summary>{{ icon('x', 'icon-sm') }} Hủy phiếu dịch vụ {{ p.SoPhieuDV }} (dành cho Quản lý)</summary>
+    <form action="{{ url_for('admin.service_cancel', so_phieu=p.SoPhieuDV) }}" method="post" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"
+          onsubmit="return confirm('Xác nhận hủy phiếu dịch vụ {{ p.SoPhieuDV }}? Phiếu hủy sẽ không còn tính vào doanh thu dịch vụ.');">
+      <input type="text" name="LyDoHuy" required placeholder="Nhập lý do hủy phiếu dịch vụ *" style="flex:1;min-width:260px;">
+      <button type="submit" class="btn btn-danger">Xác nhận hủy phiếu</button>
+    </form>
+  </details>
+{% endif %}
+
+{% set con_phai_thu = 0 if p.TrangThai == 'Đã hủy' else (p.TongTien - p.DaThu) %}
 
 <div class="card">
   <div class="voucher-sheet-head">
     <div class="voucher-sheet-brand">{{ store.TenCuaHang }}</div>
-    <div style="font-size:0.82rem;color:var(--slate-500);">{{ store.DiaChi }} • ĐT: {{ store.SoDienThoai }}</div>
+    <div style="font-size:0.82rem;color:var(--text-muted);">{{ store.DiaChi }} • ĐT: {{ store.SoDienThoai }}</div>
     <h2 class="voucher-sheet-title">PHIẾU DỊCH VỤ</h2>
-    <div>
+    <div style="font-size:0.88rem;">
       Số phiếu: <strong>{{ p.SoPhieuDV }}</strong> — Ngày lập: <strong>{{ p.NgayLap|date }}</strong> —
-      Tình trạng phiếu: <span class="badge {{ 'badge-success' if p.TinhTrang == 'Hoàn thành' else 'badge-warning' }}">{{ p.TinhTrang }}</span>
+      Tình trạng: <span class="badge {{ 'badge-success' if p.TinhTrang == 'Hoàn thành' else ('badge-danger' if p.TinhTrang == 'Đã hủy' else 'badge-warning') }}">{{ p.TinhTrang }}</span>
     </div>
   </div>
 
-  <div class="form-grid" style="margin-bottom:18px;font-size:0.92rem;">
-    <div><strong>Khách hàng:</strong> {{ p.TenKhachHang }}</div>
+  <div class="form-grid" style="margin-bottom:18px;font-size:0.88rem;">
+    <div>
+      <strong>Khách hàng:</strong>
+      <a href="{{ url_for('admin.customer_history', ten=p.TenKhachHang, sdt=p.SoDienThoai) }}" style="color:var(--gold);text-decoration:underline;font-weight:600;">
+        {{ p.TenKhachHang }}
+      </a>
+    </div>
     <div><strong>Số điện thoại:</strong> {{ p.SoDienThoai }}</div>
     <div><strong>Nhân viên tiếp nhận:</strong> {{ p.NguoiLap or p.MaNV_Lap }}</div>
     <div><strong>Tỷ lệ trả trước áp dụng:</strong> {{ p.TiLeTraTruocApDung|pct }}</div>
-    <div><strong>Đã thực thu / Tổng tiền:</strong> <span style="color:var(--emerald);font-weight:700;">{{ p.DaThu|vnd }}</span> / {{ p.TongTien|vnd }}</div>
-    <div><strong>Số tiền còn phải thu:</strong> <strong style="color:{{ 'var(--ruby)' if con_phai_thu > 0 else 'var(--emerald)' }};">{{ con_phai_thu|vnd }}</strong></div>
+    <div><strong>Đã thực thu / Tổng tiền:</strong> <span style="color:var(--emerald);font-weight:600;">{{ p.DaThu|vnd }}</span> / {{ p.TongTien|vnd }}</div>
+    <div><strong>Còn phải thu:</strong> <strong style="color:{{ 'var(--ruby)' if con_phai_thu > 0 else 'var(--emerald)' }};">{{ con_phai_thu|vnd }}</strong></div>
+    {% if p.LyDoHuy %}
+      <div style="color:var(--ruby);"><strong>Lý do hủy:</strong> {{ p.LyDoHuy }}</div>
+    {% endif %}
   </div>
 
   <div class="table-wrap">
@@ -40,7 +73,7 @@
           <th>Loại dịch vụ</th>
           <th class="text-right">Đơn giá DV</th>
           <th class="text-right">Chi phí riêng</th>
-          <th class="text-right">Đơn giá được tính</th>
+          <th class="text-right">Đơn giá tính</th>
           <th class="text-center">SL</th>
           <th class="text-right">Thành tiền</th>
           <th class="text-right">Trả trước</th>
@@ -55,35 +88,39 @@
             <td>{{ l.SoDong }}</td>
             <td>
               <strong>{{ l.TenDichVu }}</strong>
-              {% if l.GhiChu %}<div style="font-size:0.78rem;color:var(--slate-500);">{{ l.GhiChu }}</div>{% endif %}
+              {% if l.GhiChu %}<div class="stock-meta-sub">{{ l.GhiChu }}</div>{% endif %}
             </td>
             <td class="text-right">{{ l.DonGiaDichVu|vnd }}</td>
             <td class="text-right">{{ l.ChiPhiRieng|vnd }}</td>
             <td class="text-right">{{ l.DonGiaDuocTinh|vnd }}</td>
             <td class="text-center">{{ l.SoLuong }}</td>
-            <td class="text-right" style="font-weight:700;">{{ l.ThanhTien|vnd }}</td>
+            <td class="text-right" style="font-weight:600;">{{ l.ThanhTien|vnd }}</td>
             <td class="text-right">{{ l.TraTruoc|vnd }}</td>
             <td class="text-right">{{ l.ConLai|vnd }}</td>
             <td>{{ l.NgayGiaoDuKien|date }}</td>
             <td>
-              {% if l.TinhTrang == 'Đã giao' %}
+              {% if p.TrangThai == 'Đã hủy' %}
+                <span class="badge badge-danger">Đã hủy</span>
+              {% elif l.TinhTrang == 'Đã giao' %}
                 <span class="badge badge-success">Đã giao</span>
-                {% if can_revert %}
+                {% if can_revert and not is_locked %}
                   <details class="no-print" style="margin-top:6px;">
                     <summary style="cursor:pointer;font-size:0.78rem;color:var(--ruby);font-weight:600;">Chuyển ngược</summary>
-                    <form action="{{ url_for('admin.service_deliver_line', ma_chi_tiet=l.MaChiTiet) }}" method="post" style="margin-top:6px;display:flex;flex-direction:column;gap:5px;min-width:175px;">
+                    <form action="{{ url_for('admin.service_deliver_line', ma_chi_tiet=l.MaChiTiet) }}" method="post" style="margin-top:6px;display:flex;flex-direction:column;gap:6px;min-width:175px;">
                       <input type="hidden" name="TinhTrangMoi" value="Chưa giao">
-                      <input type="text" name="LyDo" required placeholder="Nhập lý do bắt buộc..." style="font-size:0.8rem;padding:5px 8px;">
+                      <input type="text" name="LyDo" required placeholder="Nhập lý do bắt buộc *" style="font-size:0.8rem;">
                       <button type="submit" class="btn btn-danger btn-sm">Về Chưa giao</button>
                     </form>
                   </details>
                 {% endif %}
               {% else %}
-                <span class="badge badge-warning" style="margin-bottom:4px;">Chưa giao</span>
-                <form action="{{ url_for('admin.service_deliver_line', ma_chi_tiet=l.MaChiTiet) }}" method="post" class="no-print" style="margin-top:4px;">
-                  <input type="hidden" name="TinhTrangMoi" value="Đã giao">
-                  <button type="submit" class="btn btn-primary btn-sm">✓ Đã giao</button>
-                </form>
+                <span class="badge badge-warning">Chưa giao</span>
+                {% if not is_locked %}
+                  <form action="{{ url_for('admin.service_deliver_line', ma_chi_tiet=l.MaChiTiet) }}" method="post" class="no-print" style="margin-top:6px;">
+                    <input type="hidden" name="TinhTrangMoi" value="Đã giao">
+                    <button type="submit" class="btn btn-primary btn-sm">Đã giao</button>
+                  </form>
+                {% endif %}
               {% endif %}
             </td>
           </tr>
@@ -92,7 +129,7 @@
       <tfoot>
         <tr>
           <th colspan="6" class="text-right">Tổng cộng phiếu dịch vụ:</th>
-          <th class="text-right" style="color:var(--gold-600);">{{ p.TongTien|vnd }}</th>
+          <th class="text-right" style="color:var(--gold);">{{ p.TongTien|vnd }}</th>
           <th class="text-right">{{ p.TongTraTruoc|vnd }}</th>
           <th class="text-right">{{ (p.TongTien - p.TongTraTruoc)|vnd }}</th>
           <th colspan="2"></th>
@@ -123,24 +160,34 @@
 <div class="split-grid no-print">
   <div class="card">
     <div class="card-title">
-      <span>💳 Lịch sử thu tiền dịch vụ</span>
-      <span class="badge {{ 'badge-success' if con_phai_thu <= 0 else 'badge-warning' }}">
-        {{ 'Đã thanh toán đủ' if con_phai_thu <= 0 else ('Còn phải thu: ' ~ con_phai_thu|vnd) }}
-      </span>
+      <span class="card-title-left">{{ icon('wallet') }} Lịch sử thu tiền dịch vụ</span>
+      {% if p.TrangThai == 'Đã hủy' %}
+        <span class="badge badge-danger">Phiếu đã hủy</span>
+      {% else %}
+        <span class="badge {{ 'badge-success' if con_phai_thu <= 0 else 'badge-warning' }}">
+          {{ 'Đã thanh toán đủ' if con_phai_thu <= 0 else ('Còn phải thu: ' ~ con_phai_thu|vnd) }}
+        </span>
+      {% endif %}
     </div>
 
-    {% if con_phai_thu > 0 %}
-      <form action="{{ url_for('admin.service_collect_payment', so_phieu=p.SoPhieuDV) }}" method="post" style="background:var(--gold-50);padding:14px;border-radius:12px;border:1px solid var(--border);margin-bottom:14px;">
-        <div style="font-weight:700;margin-bottom:8px;font-size:0.88rem;color:var(--gold-700);">Lập phiếu thu phần còn lại</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
-          <input type="number" name="SoTienThu" value="{{ con_phai_thu|plain }}" min="1" max="{{ con_phai_thu|plain }}" step="any" required placeholder="Số tiền thu">
-          <select name="HinhThucThanhToan">
-            <option value="Tiền mặt">Tiền mặt</option>
-            <option value="Chuyển khoản">Chuyển khoản</option>
-          </select>
+    {% if con_phai_thu > 0 and not is_locked and p.TrangThai != 'Đã hủy' %}
+      <form action="{{ url_for('admin.service_collect_payment', so_phieu=p.SoPhieuDV) }}" method="post" class="inset-band" style="margin-top:0;margin-bottom:16px;">
+        <div style="font-weight:600;margin-bottom:10px;font-size:0.86rem;color:var(--gold);">Lập phiếu thu phần còn lại</div>
+        <div class="form-grid" style="margin-bottom:10px;">
+          <div class="form-group" style="margin:0;">
+            <label>Số tiền thu (₫) <span class="req">*</span></label>
+            <input type="number" name="SoTienThu" value="{{ con_phai_thu|plain }}" min="1" max="{{ con_phai_thu|plain }}" step="1" required>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label>Hình thức thanh toán <span class="req">*</span></label>
+            <select name="HinhThucThanhToan" required>
+              <option value="Tiền mặt">Tiền mặt</option>
+              <option value="Chuyển khoản">Chuyển khoản</option>
+            </select>
+          </div>
         </div>
-        <div style="display:flex;gap:8px;">
-          <input type="text" name="GhiChu" placeholder="Ghi chú phiếu thu...">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="text" name="GhiChu" placeholder="Ghi chú phiếu thu">
           <button type="submit" class="btn btn-primary btn-sm">Ghi nhận thu</button>
         </div>
       </form>
@@ -162,8 +209,8 @@
             <tr>
               <td><strong>{{ r.MaPhieuThuDV }}</strong></td>
               <td>{{ r.NgayThu|date }}</td>
-              <td>{{ r.LoaiThu }}<br><small style="color:var(--slate-500);">{{ r.HinhThucThanhToan }}{% if r.GhiChu %} • {{ r.GhiChu }}{% endif %}</small></td>
-              <td class="text-right" style="font-weight:700;color:var(--emerald);">{{ r.SoTienThu|vnd }}</td>
+              <td>{{ r.LoaiThu }}<div class="stock-meta-sub">{{ r.HinhThucThanhToan }}{% if r.GhiChu %} • {{ r.GhiChu }}{% endif %}</div></td>
+              <td class="text-right" style="font-weight:600;color:var(--emerald);">{{ r.SoTienThu|vnd }}</td>
               <td>{{ r.NguoiThu or '—' }}</td>
             </tr>
           {% else %}
@@ -175,7 +222,7 @@
   </div>
 
   <div class="card">
-    <h3 class="card-title">🕒 Lịch sử cập nhật tình trạng dịch vụ</h3>
+    <h3 class="card-title"><span class="card-title-left">{{ icon('history') }} Lịch sử cập nhật tình trạng</span></h3>
     <div class="table-wrap">
       <table class="table">
         <thead>
@@ -194,7 +241,7 @@
               <td>{{ log.TinhTrangCu }} → <strong>{{ log.TinhTrangMoi }}</strong></td>
               <td>
                 {{ log.NguoiThucHien or '—' }}
-                {% if log.LyDo %}<div style="font-size:0.79rem;color:var(--ruby);">Lý do: {{ log.LyDo }}</div>{% endif %}
+                {% if log.LyDo %}<div class="stock-meta-sub" style="color:var(--ruby);">Lý do: {{ log.LyDo }}</div>{% endif %}
               </td>
             </tr>
           {% else %}

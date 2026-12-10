@@ -1,8 +1,15 @@
-/* Tính toán tự động biểu mẫu & tương tác UX mượt mà (không phụ thuộc thư viện ngoài) */
+/* Tính toán tự động chứng từ, kiểm tra số lượng theo ĐVT, tồn kho bán hàng & kiểm kê theo ngày */
 
 function formatVND(n) {
   const num = Number(n) || 0;
   return Math.round(num).toLocaleString("vi-VN") + " ₫";
+}
+
+function formatQtyText(n) {
+  const num = Math.round((Number(n) || 0) * 1000) / 1000;
+  if (Math.abs(num) < 1e-9) return "0";
+  if (Math.abs(num - Math.round(num)) < 1e-9) return String(Math.round(num));
+  return String(num);
 }
 
 function addVoucherRow(tbodyId, templateId) {
@@ -21,18 +28,6 @@ function removeVoucherRow(btn) {
   }
 }
 
-function stepQty(btn, delta) {
-  const wrap = btn.closest(".qty-stepper");
-  const input = wrap && wrap.querySelector("input[type='number']");
-  if (!input) return;
-  const min = Number(input.min || 1);
-  const max = Number(input.max || 9999);
-  const cur = Number(input.value || min);
-  const next = Math.min(Math.max(cur + delta, min), max);
-  input.value = next;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
 function filterSelectOptions(inputId, selectId) {
   const input = document.getElementById(inputId);
   const sel = document.getElementById(selectId);
@@ -43,6 +38,57 @@ function filterSelectOptions(inputId, selectId) {
     const match = !kw || opt.textContent.toLowerCase().includes(kw);
     opt.hidden = !match;
   });
+}
+
+function applyUnitQtyRule(qtyInput, allowDecimal, dvtName, allowZero) {
+  if (!qtyInput) return;
+  const isDec = String(allowDecimal) === "1";
+  qtyInput.step = isDec ? "0.001" : "1";
+  qtyInput.min = allowZero ? "0" : (isDec ? "0.001" : "1");
+
+  const raw = qtyInput.value.trim();
+  if (!raw) {
+    qtyInput.setCustomValidity("");
+    qtyInput.classList.remove("is-invalid");
+    return;
+  }
+  const val = Number(raw);
+  if (!Number.isFinite(val) || (allowZero ? val < 0 : val <= 0)) {
+    qtyInput.setCustomValidity(allowZero ? "Số lượng không được âm." : "Số lượng phải lớn hơn 0.");
+    qtyInput.classList.add("is-invalid");
+    return;
+  }
+  if (!isDec && Math.abs(val - Math.round(val)) > 1e-9) {
+    qtyInput.setCustomValidity(`Đơn vị tính “${dvtName || "nguyên"}” chỉ chấp nhận số nguyên, không nhập số thập phân.`);
+    qtyInput.classList.add("is-invalid");
+    return;
+  }
+  qtyInput.setCustomValidity("");
+  qtyInput.classList.remove("is-invalid");
+}
+
+function validatePhoneInput(input) {
+  if (!input) return;
+  const raw = input.value.trim();
+  if (!raw) {
+    input.setCustomValidity("");
+    input.classList.remove("is-invalid");
+    return;
+  }
+  if (!/^[\d\s\.\-\+\(\)]+$/.test(raw)) {
+    input.setCustomValidity("Số điện thoại chỉ được chứa chữ số (không nhập chữ cái hoặc ký tự lạ).");
+    input.classList.add("is-invalid");
+    return;
+  }
+  let cleaned = raw.replace(/[\s\.\-\(\)]+/g, "");
+  if (cleaned.startsWith("+84")) cleaned = "0" + cleaned.slice(3);
+  if (!/^0\d{9,10}$/.test(cleaned)) {
+    input.setCustomValidity("Số điện thoại không hợp lệ (cần 10–11 chữ số, bắt đầu bằng 0 hoặc +84).");
+    input.classList.add("is-invalid");
+    return;
+  }
+  input.setCustomValidity("");
+  input.classList.remove("is-invalid");
 }
 
 function updateSalePayment() {
@@ -56,8 +102,9 @@ function updateSalePayment() {
   if (ptttEl.value === "Chuyển khoản") {
     nhanInput.value = total;
     nhanInput.readOnly = true;
+    nhanInput.setCustomValidity("");
     thuaEl.textContent = formatVND(0);
-    thuaEl.style.color = "var(--slate-700)";
+    thuaEl.style.color = "var(--text-secondary)";
   } else {
     nhanInput.readOnly = false;
     if (!nhanInput.dataset.touched) {
@@ -66,10 +113,14 @@ function updateSalePayment() {
     const nhan = Number(nhanInput.value || 0);
     const thua = nhan - total;
     if (thua >= 0) {
+      nhanInput.setCustomValidity("");
+      nhanInput.classList.remove("is-invalid");
       thuaEl.textContent = formatVND(thua);
       thuaEl.style.color = "var(--emerald)";
     } else {
-      thuaEl.textContent = "Còn thiếu " + formatVND(Math.abs(thua));
+      nhanInput.setCustomValidity("Số tiền khách đưa nhỏ hơn tổng tiền thanh toán.");
+      nhanInput.classList.add("is-invalid");
+      thuaEl.textContent = "Thiếu " + formatVND(Math.abs(thua));
       thuaEl.style.color = "var(--ruby)";
     }
   }
@@ -85,15 +136,30 @@ function recalcVoucher() {
       const opt = sel && sel.selectedOptions[0];
       const loaiEl = tr.querySelector(".cell-loai");
       const dvtEl = tr.querySelector(".cell-dvt");
+      const qtyInput = tr.querySelector("input[name='SoLuong']");
       const priceInput = tr.querySelector("input[name='DonGia']");
       if (opt && opt.value) {
         if (loaiEl) loaiEl.textContent = opt.dataset.loai || "—";
-        if (dvtEl) dvtEl.textContent = opt.dataset.dvt || "—";
+        if (dvtEl) {
+          const modeLabel = opt.dataset.decimal === "1" ? "Thập phân" : "Số nguyên";
+          dvtEl.innerHTML = `${opt.dataset.dvt || "—"}<span class="stock-meta-sub">${modeLabel}</span>`;
+        }
+        applyUnitQtyRule(qtyInput, opt.dataset.decimal, opt.dataset.dvt, false);
         if (priceInput && !priceInput.dataset.touched && opt.dataset.giamua) {
           priceInput.value = opt.dataset.giamua;
         }
       }
-      const qty = Number(tr.querySelector("input[name='SoLuong']")?.value || 0);
+      if (priceInput) {
+        const pVal = Number(priceInput.value);
+        if (!Number.isFinite(pVal) || pVal <= 0) {
+          priceInput.setCustomValidity("Đơn giá mua phải lớn hơn 0 (không được âm hoặc bằng 0).");
+          priceInput.classList.add("is-invalid");
+        } else {
+          priceInput.setCustomValidity("");
+          priceInput.classList.remove("is-invalid");
+        }
+      }
+      const qty = Number(qtyInput?.value || 0);
       const price = Number(priceInput?.value || 0);
       const sub = Math.max(qty, 0) * Math.max(price, 0);
       total += sub;
@@ -104,9 +170,10 @@ function recalcVoucher() {
     if (totalEl) totalEl.textContent = formatVND(total);
   }
 
-  // 2. Phiếu bán hàng
+  // 2. Phiếu bán hàng (hiển thị tồn kho trực quan & tồn còn lại sau bán)
   const saleTable = document.getElementById("sale-items-body");
   if (saleTable) {
+    const minTon = Number(saleTable.dataset.minton || 2);
     let total = 0;
     saleTable.querySelectorAll("tr").forEach((tr) => {
       const sel = tr.querySelector("select[name='MaSP']");
@@ -117,15 +184,34 @@ function recalcVoucher() {
       const giaEl = tr.querySelector(".cell-giaban");
       const qtyInput = tr.querySelector("input[name='SoLuong']");
       let price = 0;
+      const qty = Number(qtyInput?.value || 0);
+
       if (opt && opt.value) {
+        const dvt = opt.dataset.dvt || "";
+        const avail = Number(opt.dataset.ton || 0);
         if (loaiEl) loaiEl.textContent = opt.dataset.loai || "—";
-        if (dvtEl) dvtEl.textContent = opt.dataset.dvt || "—";
-        if (tonEl) tonEl.textContent = opt.dataset.ton || "0";
+        if (dvtEl) dvtEl.textContent = dvt || "—";
         price = Number(opt.dataset.giaban || 0);
         if (giaEl) giaEl.textContent = formatVND(price);
-        if (qtyInput && opt.dataset.ton) qtyInput.max = opt.dataset.ton;
+        if (qtyInput) qtyInput.max = String(avail);
+        applyUnitQtyRule(qtyInput, opt.dataset.decimal, dvt, false);
+
+        if (tonEl) {
+          const rem = Math.round((avail - qty) * 1000) / 1000;
+          const badgeClass = avail <= 0 ? "badge-danger" : (avail <= minTon ? "badge-warning" : "badge-success");
+          const remHtml = rem < 0
+            ? `<span class="stock-meta-sub is-over">Vượt tồn ${formatQtyText(Math.abs(rem))} ${dvt}</span>`
+            : `<span class="stock-meta-sub">Sau bán: còn ${formatQtyText(rem)} ${dvt}</span>`;
+          tonEl.innerHTML = `<span class="badge ${badgeClass}">Còn ${formatQtyText(avail)} ${dvt}</span>${remHtml}`;
+        }
+        if (qtyInput && qty > avail + 1e-9) {
+          qtyInput.setCustomValidity(`Không đủ hàng trong kho (hiện còn ${formatQtyText(avail)} ${dvt}).`);
+          qtyInput.classList.add("is-invalid");
+        }
+      } else if (tonEl) {
+        tonEl.textContent = "—";
       }
-      const qty = Number(qtyInput?.value || 0);
+
       const sub = Math.max(qty, 0) * price;
       total += sub;
       const subEl = tr.querySelector(".cell-thanhtien");
@@ -180,7 +266,7 @@ function recalcVoucher() {
         if (tra < minPre) {
           minHint.style.color = "var(--ruby)";
         } else if (tra > sub) {
-          minHint.textContent = "Không vượt quá thành tiền!";
+          minHint.textContent = "Không vượt quá thành tiền";
           minHint.style.color = "var(--ruby)";
         } else {
           minHint.style.color = "var(--emerald)";
@@ -208,32 +294,92 @@ function recalcVoucher() {
       const actualInput = tr.querySelector("input[name='TonThucTe']");
       const diffEl = tr.querySelector(".cell-diff");
       const reasonInput = tr.querySelector("input[name='LyDoChenhLech']");
+      applyUnitQtyRule(actualInput, tr.dataset.decimal, tr.dataset.dvt, true);
+
       const actual = Number(actualInput?.value ?? sysVal);
       const diff = Math.round((actual - sysVal) * 1000) / 1000;
       const isDiff = Math.abs(diff) > 1e-9;
       if (isDiff) diffCount += 1;
       if (diffEl) {
-        diffEl.textContent = diff > 0 ? `+${diff}` : String(diff);
+        diffEl.textContent = diff > 0 ? `+${formatQtyText(diff)}` : formatQtyText(diff);
         diffEl.style.color = isDiff ? "var(--ruby)" : "var(--emerald)";
-        diffEl.style.fontWeight = "700";
+        diffEl.style.fontWeight = "600";
       }
       if (reasonInput) {
         reasonInput.required = isDiff;
-        reasonInput.placeholder = isDiff ? "Bắt buộc nhập lý do chênh lệch..." : "Khớp số liệu";
-        reasonInput.style.borderColor = isDiff && !reasonInput.value.trim() ? "var(--ruby)" : "";
+        reasonInput.placeholder = isDiff ? "Bắt buộc nhập lý do chênh lệch" : "Khớp số liệu";
+        reasonInput.classList.toggle("is-invalid", isDiff && !reasonInput.value.trim());
       }
     });
     const countEl = document.getElementById("stocktake-diff-count");
     if (countEl) {
-      countEl.textContent = diffCount === 0 ? "Tất cả đều khớp" : `${diffCount} sản phẩm có chênh lệch`;
+      countEl.textContent = diffCount === 0 ? "Tất cả đều khớp" : `${diffCount} sản phẩm chênh lệch`;
       countEl.className = diffCount === 0 ? "badge badge-success" : "badge badge-danger";
     }
   }
 }
 
+async function reloadStocktakeAsOfDate(ngay) {
+  const kkTable = document.getElementById("stocktake-items-body");
+  const apiUrl = kkTable?.dataset.api;
+  if (!kkTable || !apiUrl || !ngay) return;
+
+  try {
+    const res = await fetch(`${apiUrl}?ngay=${encodeURIComponent(ngay)}`);
+    const data = await res.json();
+    const lockAlert = document.getElementById("stocktake-lock-alert");
+    const submitBtn = document.getElementById("stocktake-submit-btn");
+    const dateBadge = document.getElementById("stocktake-date-label");
+
+    if (!data.ok) {
+      if (lockAlert) {
+        lockAlert.style.display = "flex";
+        lockAlert.querySelector("span").textContent = data.error || "Ngày kiểm kê không hợp lệ.";
+      }
+      if (submitBtn) submitBtn.disabled = true;
+      return;
+    }
+
+    if (dateBadge) {
+      const parts = data.ngay.split("-");
+      dateBadge.textContent = `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+
+    if (lockAlert) {
+      lockAlert.style.display = data.locked ? "flex" : "none";
+      if (data.locked) {
+        lockAlert.querySelector("span").textContent =
+          `Kỳ kế toán của ngày ${dateBadge ? dateBadge.textContent : data.ngay} đã khóa sổ — không thể lưu phiếu kiểm kê trong kỳ này.`;
+      }
+    }
+    if (submitBtn) submitBtn.disabled = Boolean(data.locked);
+
+    const map = {};
+    data.items.forEach((it) => { map[it.MaSP] = it; });
+    kkTable.querySelectorAll("tr").forEach((tr) => {
+      const ma = tr.dataset.masp;
+      const item = map[ma];
+      if (!item) return;
+      tr.dataset.ton = String(item.TonTaiNgay);
+      const sysCell = tr.querySelector(".cell-sys-ton");
+      if (sysCell) sysCell.textContent = item.TonText;
+      const actualInput = tr.querySelector("input[name='TonThucTe']");
+      if (actualInput && !actualInput.dataset.touched) {
+        actualInput.value = item.TonText;
+      }
+    });
+    recalcVoucher();
+  } catch (err) {
+    console.error("Không thể tải tồn kho theo ngày:", err);
+  }
+}
+
 document.addEventListener("input", (e) => {
-  if (e.target.matches("input[name='DonGia'], input[name='TraTruoc'], #sale-so-tien-nhan")) {
+  if (e.target.matches("input[name='DonGia'], input[name='TraTruoc'], #sale-so-tien-nhan, input[name='TonThucTe']")) {
     e.target.dataset.touched = "1";
+  }
+  if (e.target.matches("input[type='tel']")) {
+    validatePhoneInput(e.target);
   }
   if (e.target.id === "sale-so-tien-nhan") {
     updateSalePayment();
@@ -255,6 +401,10 @@ document.addEventListener("change", (e) => {
     updateSalePayment();
     return;
   }
+  if (e.target.id === "stocktake-date-input") {
+    reloadStocktakeAsOfDate(e.target.value);
+    return;
+  }
   if (e.target.matches("select[name='MaSP']")) {
     const tr = e.target.closest("tr");
     const priceInput = tr?.querySelector("input[name='DonGia']");
@@ -273,7 +423,11 @@ document.addEventListener("change", (e) => {
     if (opt && opt.value) {
       const f = e.target.closest("form");
       if (f.querySelector("input[name='TenKH']")) f.querySelector("input[name='TenKH']").value = opt.dataset.ten || "";
-      if (f.querySelector("input[name='SoDienThoai']")) f.querySelector("input[name='SoDienThoai']").value = opt.dataset.sdt || "";
+      const phoneEl = f.querySelector("input[name='SoDienThoai']");
+      if (phoneEl) {
+        phoneEl.value = opt.dataset.sdt || "";
+        validatePhoneInput(phoneEl);
+      }
     }
   }
 });
@@ -283,127 +437,17 @@ document.addEventListener("click", (e) => {
     const alertBox = e.target.closest(".alert");
     if (alertBox) alertBox.remove();
   }
+  const toggleBtn = e.target.closest("#mobile-nav-toggle");
+  if (toggleBtn) {
+    document.querySelector(".admin-sidebar")?.classList.toggle("is-open");
+    document.querySelector(".sidebar-backdrop")?.classList.toggle("is-open");
+  }
+  if (e.target.matches(".sidebar-backdrop")) {
+    document.querySelector(".admin-sidebar")?.classList.remove("is-open");
+    document.querySelector(".sidebar-backdrop")?.classList.remove("is-open");
+  }
 });
 
 document.addEventListener("DOMContentLoaded", () => {
   recalcVoucher();
-  initLuxury3DEffects();
 });
-
-/* ==================================================================
-   HIỆU ỨNG 3D TƯƠNG TÁC (TILT 3D, ÁNH KIM PHẢN CHIẾU, TRÌNH XEM 3D)
-   ================================================================== */
-function initLuxury3DEffects() {
-  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduced) {
-    document.querySelectorAll(".reveal-3d").forEach((el) => el.classList.add("is-visible"));
-    return;
-  }
-
-  // 1. Nghiêng 3D + ánh kim phản chiếu trên Hero Showcase & Thẻ sản phẩm/danh mục
-  document.querySelectorAll(".tilt-3d, .hero-3d-card").forEach((card) => {
-    let glare = card.querySelector(".glare-layer");
-    if (!glare) {
-      glare = document.createElement("div");
-      glare.className = "glare-layer";
-      card.appendChild(glare);
-    }
-    const maxAngle = card.classList.contains("hero-3d-card") ? 10 : 6.5;
-
-    card.addEventListener("mousemove", (e) => {
-      const rect = card.getBoundingClientRect();
-      const px = (e.clientX - rect.left) / rect.width;
-      const py = (e.clientY - rect.top) / rect.height;
-      const rotY = (px - 0.5) * (maxAngle * 2);
-      const rotX = (0.5 - py) * (maxAngle * 2);
-      card.style.transform = `perspective(1000px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) translateY(-4px)`;
-      card.style.setProperty("--glare-x", `${(px * 100).toFixed(1)}%`);
-      card.style.setProperty("--glare-y", `${(py * 100).toFixed(1)}%`);
-    });
-
-    card.addEventListener("mouseleave", () => {
-      card.style.transform = "";
-    });
-  });
-
-  // 2. Trình xem cận cảnh & xoay 3D trên trang chi tiết sản phẩm
-  const stage = document.getElementById("product-3d-stage");
-  if (stage) {
-    let glare = stage.querySelector(".glare-layer");
-    if (!glare) {
-      glare = document.createElement("div");
-      glare.className = "glare-layer";
-      stage.appendChild(glare);
-    }
-    stage.addEventListener("mousemove", (e) => {
-      const rect = stage.getBoundingClientRect();
-      const px = (e.clientX - rect.left) / rect.width;
-      const py = (e.clientY - rect.top) / rect.height;
-      stage.style.setProperty("--glare-x", `${(px * 100).toFixed(1)}%`);
-      stage.style.setProperty("--glare-y", `${(py * 100).toFixed(1)}%`);
-      stage.style.setProperty("--zoom-x", `${(px * 100).toFixed(1)}%`);
-      stage.style.setProperty("--zoom-y", `${(py * 100).toFixed(1)}%`);
-      if (!stage.classList.contains("is-zoomed") && !stage.classList.contains("is-auto-3d")) {
-        const rotY = (px - 0.5) * 24;
-        const rotX = (0.5 - py) * 18;
-        stage.style.transform = `rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) scale(1.02)`;
-      }
-    });
-    stage.addEventListener("mouseleave", () => {
-      if (!stage.classList.contains("is-auto-3d")) {
-        stage.style.transform = "";
-      }
-    });
-
-    const btnAuto = document.getElementById("btn-toggle-3d");
-    const btnZoom = document.getElementById("btn-toggle-zoom");
-    if (btnAuto) {
-      btnAuto.addEventListener("click", () => {
-        stage.classList.remove("is-zoomed");
-        if (btnZoom) btnZoom.classList.remove("btn-primary");
-        const on = stage.classList.toggle("is-auto-3d");
-        stage.style.transform = "";
-        btnAuto.classList.toggle("btn-primary", on);
-        btnAuto.classList.toggle("btn-outline", !on);
-        btnAuto.textContent = on ? "⏸ Dừng xoay 3D" : "✦ Xoay trưng bày 3D";
-      });
-    }
-    if (btnZoom) {
-      btnZoom.addEventListener("click", () => {
-        stage.classList.remove("is-auto-3d");
-        if (btnAuto) {
-          btnAuto.classList.remove("btn-primary");
-          btnAuto.classList.add("btn-outline");
-          btnAuto.textContent = "✦ Xoay trưng bày 3D";
-        }
-        stage.style.transform = "";
-        const on = stage.classList.toggle("is-zoomed");
-        btnZoom.classList.toggle("btn-primary", on);
-        btnZoom.classList.toggle("btn-outline", !on);
-        btnZoom.textContent = on ? "✕ Thoát phóng to" : "🔍 Soi cận cảnh";
-      });
-    }
-  }
-
-  // 3. Xuất hiện mượt theo chiều sâu 3D khi cuộn trang
-  const reveals = document.querySelectorAll(".reveal-3d");
-  if (reveals.length && "IntersectionObserver" in window) {
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((en) => {
-          if (en.isIntersecting) {
-            en.target.classList.add("is-visible");
-            io.unobserve(en.target);
-          }
-        });
-      },
-      { threshold: 0.08 }
-    );
-    reveals.forEach((el, idx) => {
-      el.style.transitionDelay = `${Math.min((idx % 4) * 70, 210)}ms`;
-      io.observe(el);
-    });
-  } else {
-    reveals.forEach((el) => el.classList.add("is-visible"));
-  }
-}

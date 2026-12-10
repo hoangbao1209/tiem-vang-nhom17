@@ -1,50 +1,85 @@
 {% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Quy định hệ thống, Tài khoản &amp; Sao lưu CSDL</h1>
-    <div class="page-subtitle">Dành riêng cho Quản lý: điều chỉnh tham số trả trước tối thiểu, phân quyền tài khoản nhân viên, truy vết nhật ký và sao lưu / phục hồi dữ liệu.</div>
+    <h1>Quy định hệ thống, Tài khoản &amp; Sao lưu</h1>
+    <div class="page-subtitle">Dành riêng cho Quản lý: cấu hình các quy định động của cửa hàng, phân quyền 3 vai trò và sao lưu dữ liệu</div>
   </div>
 </div>
 
 <div class="split-grid">
   <div style="min-width:0;">
     <div class="card">
-      <h3 class="card-title">⚙️ Tham số quy định dịch vụ</h3>
+      <h3 class="card-title"><span class="card-title-left">{{ icon('settings') }} Quy định vận hành &amp; Thông tin cửa hàng</span></h3>
       <form method="post">
         <input type="hidden" name="action" value="save_thamso">
-        <div class="form-group">
-          <label>Tỷ lệ trả trước tối thiểu khi lập phiếu dịch vụ (%) <span class="req">*</span></label>
-          <input type="number" name="TiLeTraTruoc" value="{{ ti_le_pct }}" min="0" max="100" step="1" required>
-          <small style="color:var(--slate-500);font-size:0.79rem;">Chỉ áp dụng cho phiếu dịch vụ lập sau thời điểm lưu; các phiếu đã lập giữ nguyên tỷ lệ cũ.</small>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="ts-tile">Tỷ lệ trả trước dịch vụ tối thiểu (%) <span class="req">*</span></label>
+            <input type="number" id="ts-tile" name="TiLeTraTruoc" value="{{ ti_le_pct }}" min="0" max="100" step="1" required>
+          </div>
+          <div class="form-group">
+            <label for="ts-nguong">Ngưỡng cảnh báo tồn kho thấp <span class="req">*</span></label>
+            <input type="number" id="ts-nguong" name="NguongCanhBaoTon" value="{{ tham_so.NguongCanhBaoTon }}" min="0" max="10000" step="1" required>
+          </div>
+          <div class="form-group">
+            <label for="ts-ten">Tên cửa hàng <span class="req">*</span></label>
+            <input type="text" id="ts-ten" name="TenCuaHang" value="{{ tham_so.TenCuaHang }}" required>
+          </div>
+          <div class="form-group">
+            <label for="ts-sdt">Số điện thoại cửa hàng <span class="req">*</span></label>
+            <input type="tel" id="ts-sdt" name="SoDienThoai" value="{{ tham_so.SoDienThoai }}" required>
+          </div>
         </div>
-        <div class="form-group">
-          <label>Lý do / Ghi chú điều chỉnh</label>
-          <input type="text" name="GhiChu" placeholder="VD: Điều chỉnh chính sách đặt cọc mùa cao điểm...">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="ts-dc">Địa chỉ cửa hàng <span class="req">*</span></label>
+            <input type="text" id="ts-dc" name="DiaChi" value="{{ tham_so.DiaChi }}" required>
+          </div>
+          <div class="form-group">
+            <label for="ts-email">Email liên hệ</label>
+            <input type="email" id="ts-email" name="Email" value="{{ tham_so.Email }}">
+          </div>
         </div>
-        <button type="submit" class="btn btn-primary">Lưu quy định mới</button>
+
+        <div class="inset-band" style="margin-top:4px;margin-bottom:14px;">
+          <div style="font-weight:600;font-size:0.84rem;margin-bottom:8px;">Quyền chỉnh sửa chứng từ của nhân viên (kỳ mở)</div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;cursor:pointer;margin-bottom:6px;">
+            <input type="checkbox" name="ChoPhepNVBanSuaPhieu" value="1" {{ 'checked' if tham_so.ChoPhepNVBanSuaPhieu else '' }} style="width:auto;min-height:auto;">
+            Cho phép Nhân viên bán hàng chỉnh sửa Phiếu bán hàng &amp; Phiếu dịch vụ (chưa bàn giao)
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;cursor:pointer;">
+            <input type="checkbox" name="ChoPhepNVKhoSuaPhieuMua" value="1" {{ 'checked' if tham_so.ChoPhepNVKhoSuaPhieuMua else '' }} style="width:auto;min-height:auto;">
+            Cho phép Nhân viên kho chỉnh sửa Phiếu mua hàng (kỳ chưa khóa)
+          </label>
+        </div>
+
+        <div class="form-group">
+          <label for="ts-note">Lý do / Ghi chú thay đổi quy định</label>
+          <input type="text" id="ts-note" name="GhiChu" placeholder="Điều chỉnh chính sách bán hàng hoặc ngưỡng tồn kho">
+        </div>
+        <button type="submit" class="btn btn-primary">Lưu quy định hệ thống</button>
       </form>
-      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);font-size:0.84rem;color:var(--slate-500);">
-        Các quy định cấu hình khác:
-        <a href="{{ url_for('admin.categories_admin') }}" style="color:var(--gold-600);font-weight:600;text-decoration:underline;">Loại SP, ĐVT &amp; % lợi nhuận</a> •
-        <a href="{{ url_for('admin.service_types_admin') }}" style="color:var(--gold-600);font-weight:600;text-decoration:underline;">Danh sách &amp; Đơn giá dịch vụ</a>
+
+      <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);font-size:0.83rem;color:var(--text-muted);">
+        Cấu hình liên quan:
+        <a href="{{ url_for('admin.categories_admin') }}" style="color:var(--gold);font-weight:600;text-decoration:underline;">Loại SP, ĐVT (thập phân/nguyên) &amp; % lợi nhuận</a> •
+        <a href="{{ url_for('admin.service_types_admin') }}" style="color:var(--gold);font-weight:600;text-decoration:underline;">Đơn giá dịch vụ</a>
       </div>
     </div>
 
     <div class="card">
       <div class="card-title">
-        <span>💾 Sao lưu &amp; Phục hồi Cơ sở dữ liệu</span>
+        <span class="card-title-left">{{ icon('database') }} Sao lưu &amp; Phục hồi CSDL</span>
         <form action="{{ url_for('admin.backup_create') }}" method="post" style="display:inline;">
-          <button type="submit" class="btn btn-primary btn-sm">+ Tạo bản sao lưu ngay</button>
+          <button type="submit" class="btn btn-primary btn-sm">{{ icon('plus', 'icon-sm') }} Sao lưu ngay</button>
         </form>
       </div>
-      <p style="font-size:0.84rem;color:var(--slate-500);margin-top:0;">
-        Tạo bản sao nóng an toàn cho toàn bộ 21 bảng dữ liệu và cho phép phục hồi khi có sự cố (hệ thống tự sao lưu dự phòng trước khi phục hồi).
-      </p>
 
       <form action="{{ url_for('admin.backup_restore') }}" method="post" enctype="multipart/form-data"
             style="display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap;"
-            onsubmit="return confirm('Phục hồi cơ sở dữ liệu từ tệp vừa chọn? Dữ liệu hiện tại sẽ được sao lưu dự phòng trước khi ghi đè.');">
+            onsubmit="return confirm('Phục hồi cơ sở dữ liệu từ tệp vừa chọn? Hệ thống tự sao lưu dự phòng trạng thái hiện tại trước khi ghi đè.');">
         <input type="file" name="BackupFile" accept=".db" required style="flex:1;min-width:180px;">
         <button type="submit" class="btn btn-outline btn-sm">Phục hồi từ máy</button>
       </form>
@@ -63,7 +98,7 @@
               <tr>
                 <td>
                   <strong style="font-size:0.82rem;">{{ b.filename }}</strong>
-                  <div style="font-size:0.74rem;color:var(--slate-500);">{{ b.size_kb }} KB</div>
+                  <div class="stock-meta-sub">{{ b.size_kb }} KB</div>
                 </td>
                 <td style="font-size:0.8rem;">{{ b.modified }}</td>
                 <td class="text-right" style="white-space:nowrap;">
@@ -85,20 +120,33 @@
   </div>
 
   <div class="card">
-    <h3 class="card-title">👥 Quản lý Tài khoản &amp; Phân quyền</h3>
+    <h3 class="card-title"><span class="card-title-left">{{ icon('users') }} Tài khoản &amp; Phân quyền vai trò</span></h3>
     <form method="post" class="inline-add-grid">
       <input type="hidden" name="action" value="add_user">
-      <input type="text" name="TenDangNhap" required placeholder="Tên đăng nhập *">
-      <input type="password" name="MatKhau" required minlength="6" placeholder="Mật khẩu (≥6) *">
-      <input type="text" name="TenNV" required placeholder="Họ tên nhân viên *">
-      <select name="VaiTro">
-        <option value="NhanVien">Nhân viên</option>
-        <option value="QuanLy">Quản lý</option>
-      </select>
-      <button type="submit" class="btn btn-primary">+ Tạo tài khoản</button>
-      <label style="grid-column:1 / -1;display:flex;align-items:center;gap:6px;font-size:0.83rem;color:var(--slate-700);cursor:pointer;">
-        <input type="checkbox" name="CoQuyenChuyenNguoc" value="1" style="width:auto;">
-        Cấp quyền chuyển ngược tình trạng dịch vụ (Đã giao → Chưa giao)
+      <div class="form-group" style="margin:0;">
+        <label>Tên đăng nhập <span class="req">*</span></label>
+        <input type="text" name="TenDangNhap" required minlength="3" placeholder="ten_tk">
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Mật khẩu (≥ 6) <span class="req">*</span></label>
+        <input type="password" name="MatKhau" required minlength="6" placeholder="••••••">
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Họ tên nhân viên <span class="req">*</span></label>
+        <input type="text" name="TenNV" required placeholder="Nguyễn Văn B">
+      </div>
+      <div class="form-group" style="margin:0;">
+        <label>Vai trò <span class="req">*</span></label>
+        <select name="VaiTro" required>
+          <option value="NhanVienBanHang">Nhân viên bán hàng</option>
+          <option value="NhanVienKho">Nhân viên kho</option>
+          <option value="QuanLy">Quản lý</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary">{{ icon('plus', 'icon-sm') }} Tạo TK</button>
+      <label style="grid-column:1 / -1;display:flex;align-items:center;gap:8px;font-size:0.82rem;color:var(--text-secondary);cursor:pointer;">
+        <input type="checkbox" name="CoQuyenChuyenNguoc" value="1" style="width:auto;min-height:auto;">
+        Cấp quyền chuyển ngược tình trạng dịch vụ (áp dụng cho Nhân viên bán hàng)
       </label>
     </form>
 
@@ -107,8 +155,8 @@
         <thead>
           <tr>
             <th>Mã NV</th>
-            <th>Tài khoản &amp; Họ tên</th>
-            <th>Vai trò</th>
+            <th>Nhân sự</th>
+            <th>Vai trò phân quyền</th>
             <th class="text-center">Chuyển ngược DV</th>
             <th class="text-center">Trạng thái</th>
             <th class="text-right">Thao tác</th>
@@ -120,17 +168,27 @@
               <td><strong>{{ u.MaNV }}</strong></td>
               <td>
                 <strong>{{ u.TenNV }}</strong>
-                <div style="font-size:0.78rem;color:var(--slate-500);">@{{ u.TenDangNhap }}</div>
+                <div class="stock-meta-sub">@{{ u.TenDangNhap }}</div>
               </td>
               <td>
-                <span class="badge {{ 'badge-gold' if u.VaiTro == 'QuanLy' else 'badge-info' }}">
-                  {{ 'Quản lý' if u.VaiTro == 'QuanLy' else 'Nhân viên' }}
-                </span>
+                {% if u.MaNV != g.user.MaNV %}
+                  <form method="post" style="display:flex;gap:6px;align-items:center;">
+                    <input type="hidden" name="action" value="change_role">
+                    <input type="hidden" name="MaNV" value="{{ u.MaNV }}">
+                    <select name="VaiTro" style="min-width:155px;padding:4px 8px;min-height:32px;font-size:0.8rem;" onchange="this.form.submit()">
+                      <option value="QuanLy" {{ 'selected' if u.VaiTro == 'QuanLy' else '' }}>Quản lý</option>
+                      <option value="NhanVienBanHang" {{ 'selected' if u.VaiTro == 'NhanVienBanHang' else '' }}>Nhân viên bán hàng</option>
+                      <option value="NhanVienKho" {{ 'selected' if u.VaiTro == 'NhanVienKho' else '' }}>Nhân viên kho</option>
+                    </select>
+                  </form>
+                {% else %}
+                  <span class="badge badge-gold">{{ u.VaiTro|role }}</span>
+                {% endif %}
               </td>
               <td class="text-center">
                 {% if u.VaiTro == 'QuanLy' %}
                   <span class="badge badge-success">Mặc định</span>
-                {% else %}
+                {% elif u.VaiTro == 'NhanVienBanHang' %}
                   <form method="post" style="display:inline;">
                     <input type="hidden" name="action" value="toggle_user_revert">
                     <input type="hidden" name="MaNV" value="{{ u.MaNV }}">
@@ -138,6 +196,8 @@
                       {{ 'Đang bật' if u.CoQuyenChuyenNguoc else 'Đang tắt' }}
                     </button>
                   </form>
+                {% else %}
+                  <span class="badge badge-muted">Không áp dụng</span>
                 {% endif %}
               </td>
               <td class="text-center">
@@ -158,12 +218,12 @@
                     <input type="hidden" name="action" value="delete_user">
                     <input type="hidden" name="MaNV" value="{{ u.MaNV }}">
                     <button type="submit" class="btn btn-danger btn-sm"
-                            {{ 'disabled title="Tài khoản đã phát sinh chứng từ/nhật ký, chỉ có thể chuyển sang Đã nghỉ việc"' if u.DaPhatSinh else '' }}>
+                            {{ 'disabled title="Tài khoản đã phát sinh chứng từ/nhật ký, chỉ chuyển Đã nghỉ việc"' if u.DaPhatSinh else '' }}>
                       Xóa
                     </button>
                   </form>
                 {% else %}
-                  <span style="font-size:0.78rem;color:var(--slate-500);">Đang đăng nhập</span>
+                  <span style="font-size:0.78rem;color:var(--text-muted);">Đang đăng nhập</span>
                 {% endif %}
               </td>
             </tr>
@@ -175,7 +235,7 @@
 </div>
 
 <div class="card">
-  <h3 class="card-title">📜 Nhật ký thay đổi quy định cấu hình (chỉ ghi thêm)</h3>
+  <h3 class="card-title"><span class="card-title-left">{{ icon('history') }} Nhật ký thay đổi quy định &amp; chứng từ</span></h3>
   <div class="table-wrap">
     <table class="table">
       <thead>
@@ -186,7 +246,7 @@
           <th>Giá trị cũ</th>
           <th>Giá trị mới</th>
           <th>Người thực hiện</th>
-          <th>Ghi chú</th>
+          <th>Ghi chú / Lý do</th>
         </tr>
       </thead>
       <tbody>
@@ -195,13 +255,13 @@
             <td>{{ log.ThoiDiemCapNhat|date }}</td>
             <td><span class="badge badge-gold">{{ log.LoaiQuyDinh }}</span></td>
             <td><strong>{{ log.MaDoiTuong }}</strong></td>
-            <td style="color:var(--slate-500);">{{ log.GiaTriCu or '—' }}</td>
-            <td style="font-weight:700;color:var(--obsidian);">{{ log.GiaTriMoi }}</td>
+            <td style="color:var(--text-muted);">{{ log.GiaTriCu or '—' }}</td>
+            <td style="font-weight:600;color:var(--ink);">{{ log.GiaTriMoi }}</td>
             <td>{{ log.NguoiCapNhat or log.MaNV_CapNhat }}</td>
             <td>{{ log.GhiChu or '—' }}</td>
           </tr>
         {% else %}
-          <tr><td colspan="7" class="text-center">Chưa có lịch sử thay đổi quy định.</td></tr>
+          <tr><td colspan="7" class="text-center">Chưa có lịch sử thay đổi.</td></tr>
         {% endfor %}
       </tbody>
     </table>
