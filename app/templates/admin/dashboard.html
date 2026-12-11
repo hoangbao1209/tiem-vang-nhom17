@@ -5,11 +5,11 @@
   <div>
     <h1>
       {% if vai_tro == 'QuanLy' %}
-        Sổ cái điều hành — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
+        Tổng quan hoạt động — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
       {% elif vai_tro == 'NhanVienBanHang' %}
         Quầy bán hàng &amp; Dịch vụ — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
       {% else %}
-        Sổ kho kim hoàn — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
+        Tổng quan kho hàng — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
       {% endif %}
     </h1>
     <div class="page-subtitle">

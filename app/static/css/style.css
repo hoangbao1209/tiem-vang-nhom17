@@ -604,9 +604,10 @@ h3 {
 /* Live Atelier Gold Reference Strip (Domain Signature) */
 .bullion-strip {
   display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 12px 20px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 12px 18px;
   margin-bottom: 20px;
   background-color: var(--stone);
   border: 1px solid var(--border);
@@ -621,15 +622,16 @@ h3 {
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-  padding-right: 18px;
-  border-right: 1px solid var(--border-strong);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  width: 100%;
   flex-shrink: 0;
 }
 
 .bullion-items {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px 20px;
+  gap: 12px 24px;
   flex: 1;
   min-width: 0;
 }
@@ -639,6 +641,13 @@ h3 {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  padding-right: 16px;
+  border-right: 1px solid var(--border);
+}
+
+.bullion-item:last-child {
+  padding-right: 0;
+  border-right: none;
 }
 
 .bullion-name {
@@ -652,10 +661,12 @@ h3 {
 
 .bullion-prices {
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.77rem;
   color: var(--ink);
   font-weight: 500;
-  white-space: nowrap;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
 }
 
 .bullion-prices span {
@@ -1372,6 +1383,16 @@ table.table {
   .bullion-items {
     grid-template-columns: 1fr;
     width: 100%;
+  }
+  .bullion-item {
+    padding-right: 0;
+    border-right: none;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .bullion-item:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
   }
   .ledger-metric,
   .kpi-card {
