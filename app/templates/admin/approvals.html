@@ -1,0 +1,171 @@
+{% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Hàng đợi Duyệt chứng từ</h1>
+    <div class="page-subtitle">
+      Quản lý kiểm tra và phê duyệt hoặc từ chối 4 loại chứng từ (Bán hàng, Mua hàng, Dịch vụ, Kiểm kê). Người duyệt bắt buộc khác người lập phiếu.
+    </div>
+  </div>
+</div>
+
+<div class="desk-ribbon">
+  <a class="ribbon-card" href="{{ url_for('admin.approvals', loai='PB', trang_thai='Chờ duyệt') }}">
+    <div class="ribbon-icon">{{ icon('receipt') }}</div>
+    <div>
+      <span>Phiếu bán hàng chờ duyệt</span>
+      <b>{{ counts.ban }}</b>
+      <small>Chỉ cộng doanh thu khi Đã duyệt</small>
+    </div>
+  </a>
+  <a class="ribbon-card" href="{{ url_for('admin.approvals', loai='PM', trang_thai='Chờ duyệt') }}">
+    <div class="ribbon-icon">{{ icon('package') }}</div>
+    <div>
+      <span>Phiếu mua hàng chờ duyệt</span>
+      <b>{{ counts.mua }}</b>
+      <small>Từ chối sẽ trừ lại tồn kho</small>
+    </div>
+  </a>
+  <a class="ribbon-card" href="{{ url_for('admin.approvals', loai='PDV', trang_thai='Chờ duyệt') }}">
+    <div class="ribbon-icon">{{ icon('wrench') }}</div>
+    <div>
+      <span>Phiếu dịch vụ chờ duyệt</span>
+      <b>{{ counts.dv }}</b>
+      <small>Cộng doanh thu DV sau khi duyệt</small>
+    </div>
+  </a>
+  <a class="ribbon-card" href="{{ url_for('admin.approvals', loai='KK', trang_thai='Chờ duyệt') }}">
+    <div class="ribbon-icon">{{ icon('clipboard') }}</div>
+    <div>
+      <span>Kiểm kê kho chờ duyệt</span>
+      <b>{{ counts.kk }}</b>
+      <small>Đối chiếu tồn theo mốc ngày</small>
+    </div>
+  </a>
+</div>
+
+<div class="card">
+  <form method="get" class="filter-bar">
+    <div class="form-group" style="flex:1;min-width:210px;">
+      <label>Mã phiếu / Khách hàng / NCC / Người lập</label>
+      <input type="text" name="q" value="{{ q }}" placeholder="PB2026..., PM2026..., Nguyễn Văn An...">
+    </div>
+    <div class="form-group">
+      <label>Loại chứng từ</label>
+      <select name="loai">
+        <option value="">Tất cả 4 loại</option>
+        <option value="PB" {{ 'selected' if loai == 'PB' else '' }}>Phiếu bán hàng</option>
+        <option value="PM" {{ 'selected' if loai == 'PM' else '' }}>Phiếu mua hàng</option>
+        <option value="PDV" {{ 'selected' if loai == 'PDV' else '' }}>Phiếu dịch vụ</option>
+        <option value="KK" {{ 'selected' if loai == 'KK' else '' }}>Phiếu kiểm kê kho</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Trạng thái duyệt</label>
+      <select name="trang_thai">
+        <option value="Chờ duyệt" {{ 'selected' if trang_thai == 'Chờ duyệt' else '' }}>Chờ duyệt ({{ counts.tong }})</option>
+        <option value="Đã duyệt" {{ 'selected' if trang_thai == 'Đã duyệt' else '' }}>Đã duyệt</option>
+        <option value="Từ chối" {{ 'selected' if trang_thai == 'Từ chối' else '' }}>Từ chối</option>
+        <option value="Đã hủy" {{ 'selected' if trang_thai == 'Đã hủy' else '' }}>Đã hủy</option>
+        <option value="all" {{ 'selected' if trang_thai == 'all' else '' }}>Tất cả trạng thái</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-dark">{{ icon('search', 'icon-sm') }} Lọc</button>
+    <a class="btn btn-outline" href="{{ url_for('admin.approvals') }}">Mặc định</a>
+  </form>
+
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Loại</th>
+          <th>Số phiếu</th>
+          <th>Ngày lập</th>
+          <th>Khách hàng / NCC / Nội dung</th>
+          <th>Người lập</th>
+          <th class="text-right">Giá trị / Chênh lệch</th>
+          <th>Trạng thái</th>
+          <th class="text-right">Phê duyệt / Thao tác</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+          {% if r.Loai == 'PB' %}
+            {% set detail_url = url_for('admin.sale_detail', so_phieu=r.SoPhieu) %}
+            {% set approve_url = url_for('admin.sale_approve', so_phieu=r.SoPhieu) %}
+            {% set reject_url = url_for('admin.sale_reject', so_phieu=r.SoPhieu) %}
+          {% elif r.Loai == 'PM' %}
+            {% set detail_url = url_for('admin.purchase_detail', so_phieu=r.SoPhieu) %}
+            {% set approve_url = url_for('admin.purchase_approve', so_phieu=r.SoPhieu) %}
+            {% set reject_url = url_for('admin.purchase_reject', so_phieu=r.SoPhieu) %}
+          {% elif r.Loai == 'PDV' %}
+            {% set detail_url = url_for('admin.service_detail', so_phieu=r.SoPhieu) %}
+            {% set approve_url = url_for('admin.service_approve', so_phieu=r.SoPhieu) %}
+            {% set reject_url = url_for('admin.service_reject', so_phieu=r.SoPhieu) %}
+          {% else %}
+            {% set detail_url = url_for('admin.stocktake_detail', so_phieu_kk=r.SoPhieu) %}
+            {% set approve_url = url_for('admin.stocktake_confirm', so_phieu_kk=r.SoPhieu) %}
+            {% set reject_url = url_for('admin.stocktake_reject', so_phieu_kk=r.SoPhieu) %}
+          {% endif %}
+          <tr>
+            <td><span class="badge badge-dark">{{ r.TenLoai }}</span></td>
+            <td><a href="{{ detail_url }}" class="code-mono" style="color:var(--gold-600);">{{ r.SoPhieu }}</a></td>
+            <td>{{ r.NgayLap|date }}</td>
+            <td>
+              <strong>{{ r.DoiTuong }}</strong>
+              {% if r.SoDienThoai %}<span class="stock-meta-sub mono">{{ r.SoDienThoai }}</span>{% endif %}
+              {% if r.LyDo %}<span class="stock-meta-sub" style="color:var(--ruby);">Lý do: {{ r.LyDo }}</span>{% endif %}
+            </td>
+            <td>
+              {{ r.NguoiLap or r.MaNV_Lap or '—' }}
+              {% if r.NguoiDuyet %}
+                <span class="stock-meta-sub">Duyệt: {{ r.NguoiDuyet }}</span>
+              {% endif %}
+            </td>
+            <td class="text-right" style="font-weight:700;color:var(--gold-600);">
+              {% if r.Loai == 'KK' %}
+                {% if r.GiaTri > 0 %}
+                  <span class="badge badge-danger">{{ r.GiaTri|int }} dòng lệch</span>
+                {% else %}
+                  <span class="badge badge-success">Khớp ({{ r.SoDong }} SP)</span>
+                {% endif %}
+              {% else %}
+                {{ r.GiaTri|vnd }}
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge {{ 'badge-success' if r.TrangThai == 'Đã duyệt' else ('badge-warning' if r.TrangThai == 'Chờ duyệt' else 'badge-danger') }}">
+                {{ r.TrangThai }}
+              </span>
+            </td>
+            <td class="text-right" style="white-space:nowrap;">
+              <a class="btn btn-outline btn-sm" href="{{ detail_url }}">Xem</a>
+              {% if r.TrangThai == 'Chờ duyệt' %}
+                {% if r.MaNV_Lap == g.user.MaNV %}
+                  <span class="badge badge-muted" title="Người duyệt phải khác nhân viên lập phiếu">Không tự duyệt</span>
+                {% else %}
+                  <form action="{{ approve_url }}" method="post" style="display:inline;">
+                    <input type="hidden" name="next" value="{{ request.full_path }}">
+                    <button type="submit" class="btn btn-success btn-sm">{{ icon('check', 'icon-sm') }} Duyệt</button>
+                  </form>
+                  <details style="display:inline-block;vertical-align:middle;margin-left:4px;">
+                    <summary class="btn btn-danger btn-sm" style="list-style:none;">Từ chối</summary>
+                    <form action="{{ reject_url }}" method="post" style="margin-top:8px;display:flex;gap:6px;align-items:center;background:#fff;padding:8px;border:1px solid #f2c2c6;border-radius:10px;position:relative;z-index:10;">
+                      <input type="hidden" name="next" value="{{ request.full_path }}">
+                      <input type="text" name="LyDoTuChoi" required placeholder="Nhập lý do từ chối *" style="min-width:190px;">
+                      <button type="submit" class="btn btn-danger btn-sm">Xác nhận</button>
+                    </form>
+                  </details>
+                {% endif %}
+              {% endif %}
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="8" class="text-center" style="padding:28px;">Không có chứng từ nào trong danh sách lọc.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

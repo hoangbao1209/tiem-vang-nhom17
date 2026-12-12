@@ -4,9 +4,16 @@
 <div class="page-header">
   <div>
     <h1>Danh sách Phiếu mua hàng</h1>
-    <div class="page-subtitle">Tra cứu chứng từ nhập hàng theo mã phiếu, nhà cung cấp, số điện thoại, ngày lập và trạng thái</div>
+    <div class="page-subtitle">Tra cứu chứng từ nhập hàng theo mã phiếu, nhà cung cấp, số điện thoại, ngày lập và trạng thái duyệt</div>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('admin.purchase_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu mua hàng</a>
+  <div class="header-actions-group">
+    {% if has_perm('create_purchase') %}
+      <a class="btn btn-primary" href="{{ url_for('admin.purchase_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu mua hàng</a>
+    {% endif %}
+    {% if has_perm('approve_vouchers') %}
+      <a class="btn btn-dark" href="{{ url_for('admin.approvals', loai='PM') }}">{{ icon('shield', 'icon-sm') }} Duyệt phiếu mua</a>
+    {% endif %}
+  </div>
 </div>
 
 <div class="card">
@@ -28,7 +35,9 @@
       <label>Trạng thái</label>
       <select name="trang_thai">
         <option value="">Tất cả</option>
-        <option value="Hoàn tất" {{ 'selected' if trang_thai == 'Hoàn tất' else '' }}>Hoàn tất</option>
+        <option value="Chờ duyệt" {{ 'selected' if trang_thai == 'Chờ duyệt' else '' }}>Chờ duyệt</option>
+        <option value="Đã duyệt" {{ 'selected' if trang_thai == 'Đã duyệt' else '' }}>Đã duyệt</option>
+        <option value="Từ chối" {{ 'selected' if trang_thai == 'Từ chối' else '' }}>Từ chối</option>
         <option value="Đã hủy" {{ 'selected' if trang_thai == 'Đã hủy' else '' }}>Đã hủy</option>
       </select>
     </div>
@@ -53,7 +62,7 @@
           <th>Ngày lập</th>
           <th>Nhà cung cấp</th>
           <th>SĐT NCC</th>
-          <th>Người lập</th>
+          <th>Người lập / Duyệt</th>
           <th class="text-center">Mặt hàng</th>
           <th>Trạng thái</th>
           <th class="text-right">Tổng tiền</th>
@@ -68,12 +77,17 @@
             <td>{{ r.NgayLap|date }}</td>
             <td><strong>{{ r.TenNCC }}</strong> <span class="stock-meta-sub">{{ r.MaNCC }}</span></td>
             <td><span class="code-mono" style="font-size:0.8rem;color:var(--text-secondary);">{{ r.SoDienThoai or '—' }}</span></td>
-            <td>{{ r.NguoiLap or '—' }}</td>
-            <td class="text-center">{{ r.SoMatHang }}</td>
             <td>
-              <span class="badge {{ 'badge-success' if r.TrangThai == 'Hoàn tất' else 'badge-danger' }}">{{ r.TrangThai }}</span>
+              {{ r.NguoiLap or '—' }}
+              {% if r.NguoiDuyet %}<span class="stock-meta-sub">Duyệt: {{ r.NguoiDuyet }}</span>{% endif %}
             </td>
-            <td class="text-right" style="font-weight:600;color:var(--gold);">{{ r.TongTien|vnd }}</td>
+            <td class="text-center mono">{{ r.SoMatHang }}</td>
+            <td>
+              <span class="badge {{ 'badge-success' if r.TrangThai == 'Đã duyệt' else ('badge-warning' if r.TrangThai == 'Chờ duyệt' else 'badge-danger') }}">
+                {{ r.TrangThai }}
+              </span>
+            </td>
+            <td class="text-right" style="font-weight:700;color:var(--gold-600);">{{ r.TongTien|vnd }}</td>
             <td class="text-right" style="white-space:nowrap;">
               <a class="btn btn-outline btn-sm" href="{{ url_for('admin.purchase_detail', so_phieu=r.SoPhieuMua) }}">Xem phiếu</a>
             </td>
@@ -84,8 +98,8 @@
       </tbody>
       <tfoot>
         <tr>
-          <th colspan="8" class="text-right">Tổng giá trị mua hợp lệ ({{ rows|length }} phiếu):</th>
-          <th class="text-right" style="color:var(--gold);font-size:1.05rem;">{{ tong|vnd }}</th>
+          <th colspan="8" class="text-right">Tổng giá trị phiếu mua Đã duyệt ({{ rows|length }} phiếu hiển thị):</th>
+          <th class="text-right" style="color:var(--gold-600);font-size:1.05rem;">{{ tong|vnd }}</th>
           <th></th>
         </tr>
       </tfoot>

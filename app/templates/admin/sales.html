@@ -4,16 +4,23 @@
 <div class="page-header">
   <div>
     <h1>Danh sách Phiếu bán hàng</h1>
-    <div class="page-subtitle">Tra cứu hóa đơn theo mã phiếu, tên khách hàng, số điện thoại, thanh toán, ngày lập và trạng thái</div>
+    <div class="page-subtitle">Tra cứu hóa đơn theo mã phiếu, tên khách hàng, số điện thoại, thanh toán, ngày lập và trạng thái duyệt</div>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('admin.sale_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu bán hàng</a>
+  <div class="header-actions-group">
+    {% if has_perm('create_sale') %}
+      <a class="btn btn-primary" href="{{ url_for('admin.sale_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu bán hàng</a>
+    {% endif %}
+    {% if has_perm('approve_vouchers') %}
+      <a class="btn btn-dark" href="{{ url_for('admin.approvals', loai='PB') }}">{{ icon('shield', 'icon-sm') }} Duyệt phiếu bán</a>
+    {% endif %}
+  </div>
 </div>
 
 <div class="card">
   <form method="get" class="filter-bar">
     <div class="form-group" style="flex:1;min-width:210px;">
       <label>Mã phiếu / Khách hàng / SĐT</label>
-      <input type="text" name="q" value="{{ q }}" placeholder="PB2026..., Nguyễn Văn An, 0901...">
+      <input type="text" name="q" value="{{ q }}" placeholder="PB2026..., Nguyễn Văn An, 0901 111 222">
     </div>
     <div class="form-group">
       <label>Thanh toán</label>
@@ -27,8 +34,9 @@
       <label>Trạng thái</label>
       <select name="trang_thai">
         <option value="">Tất cả</option>
-        <option value="Hoàn tất" {{ 'selected' if trang_thai == 'Hoàn tất' else '' }}>Hoàn tất</option>
-        <option value="Chờ xử lý" {{ 'selected' if trang_thai == 'Chờ xử lý' else '' }}>Chờ xử lý</option>
+        <option value="Chờ duyệt" {{ 'selected' if trang_thai == 'Chờ duyệt' else '' }}>Chờ duyệt</option>
+        <option value="Đã duyệt" {{ 'selected' if trang_thai == 'Đã duyệt' else '' }}>Đã duyệt</option>
+        <option value="Từ chối" {{ 'selected' if trang_thai == 'Từ chối' else '' }}>Từ chối</option>
         <option value="Đã hủy" {{ 'selected' if trang_thai == 'Đã hủy' else '' }}>Đã hủy</option>
       </select>
     </div>
@@ -54,7 +62,7 @@
           <th>Khách hàng</th>
           <th>Số điện thoại</th>
           <th>Thanh toán</th>
-          <th>Nhân viên</th>
+          <th>Người lập / Duyệt</th>
           <th>Trạng thái</th>
           <th class="text-right">Tổng tiền</th>
           <th class="text-right">Thao tác</th>
@@ -69,13 +77,16 @@
             <td><strong>{{ r.TenKhachHang or 'Khách lẻ' }}</strong></td>
             <td><span class="code-mono" style="font-size:0.8rem;color:var(--text-secondary);">{{ r.SoDienThoai or '—' }}</span></td>
             <td>{{ r.PhuongThucThanhToan }}</td>
-            <td>{{ r.NguoiLap or '—' }}</td>
             <td>
-              <span class="badge {{ 'badge-success' if r.TrangThai == 'Hoàn tất' else ('badge-danger' if r.TrangThai == 'Đã hủy' else 'badge-warning') }}">
+              {{ r.NguoiLap or '—' }}
+              {% if r.NguoiDuyet %}<span class="stock-meta-sub">Duyệt: {{ r.NguoiDuyet }}</span>{% endif %}
+            </td>
+            <td>
+              <span class="badge {{ 'badge-success' if r.TrangThai == 'Đã duyệt' else ('badge-warning' if r.TrangThai == 'Chờ duyệt' else 'badge-danger') }}">
                 {{ r.TrangThai }}
               </span>
             </td>
-            <td class="text-right" style="font-weight:600;color:var(--gold);">{{ r.TongTien|vnd }}</td>
+            <td class="text-right" style="font-weight:700;color:var(--gold-600);">{{ r.TongTien|vnd }}</td>
             <td class="text-right" style="white-space:nowrap;">
               <a class="btn btn-outline btn-sm" href="{{ url_for('admin.sale_detail', so_phieu=r.SoPhieuBan) }}">Xem phiếu</a>
             </td>
@@ -86,8 +97,8 @@
       </tbody>
       <tfoot>
         <tr>
-          <th colspan="8" class="text-right">Tổng doanh thu phiếu Hoàn tất ({{ rows|length }} phiếu hiển thị):</th>
-          <th class="text-right" style="color:var(--gold);font-size:1.05rem;">{{ tong|vnd }}</th>
+          <th colspan="8" class="text-right">Tổng doanh thu phiếu Đã duyệt ({{ rows|length }} phiếu hiển thị):</th>
+          <th class="text-right" style="color:var(--gold-600);font-size:1.05rem;">{{ tong|vnd }}</th>
           <th></th>
         </tr>
       </tfoot>

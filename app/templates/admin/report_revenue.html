@@ -5,19 +5,19 @@
   <div>
     <h1>Báo cáo Doanh thu — Tháng {{ '%02d'|format(thang) }}/{{ nam }}</h1>
     <div class="page-subtitle">
-      Chỉ ghi nhận phiếu bán hàng đã <strong>Hoàn tất</strong> và phiếu thu dịch vụ hợp lệ (loại trừ đơn đang chờ và phiếu đã hủy)
+      Chỉ ghi nhận doanh thu từ phiếu bán hàng và phiếu dịch vụ trạng thái <strong>Đã duyệt</strong> (loại trừ Chờ duyệt, Từ chối và Đã hủy)
     </div>
   </div>
   <div class="header-actions-group">
     <form method="get" style="display:flex;gap:8px;align-items:center;">
       <label style="font-weight:600;font-size:0.84rem;">Tháng:</label>
-      <select name="thang" style="width:78px;">
+      <select name="thang" style="width:76px;">
         {% for m in range(1, 13) %}
           <option value="{{ m }}" {{ 'selected' if m == thang else '' }}>{{ m }}</option>
         {% endfor %}
       </select>
       <label style="font-weight:600;font-size:0.84rem;">Năm:</label>
-      <input type="number" name="nam" value="{{ nam }}" min="2020" max="2035" style="width:92px;">
+      <input type="number" name="nam" value="{{ nam }}" min="2020" max="2035" style="width:90px;">
       <button type="submit" class="btn btn-primary">Xem báo cáo</button>
     </form>
     {% if has_perm('period_manage') %}
@@ -41,22 +41,64 @@
 
 <div class="ledger-strip">
   <div class="ledger-metric">
-    <div class="kpi-label">Doanh thu bán hàng (Hoàn tất)</div>
+    <div class="kpi-label">Doanh thu bán hàng (Đã duyệt)</div>
     <div class="kpi-value accent-gold">{{ tong_ban|vnd }}</div>
-    <div class="kpi-hint">{{ status_summary['Hoàn tất']['SoPhieu'] }} phiếu hoàn tất</div>
+    <div class="kpi-hint">{{ status_summary['Đã duyệt']['SoPhieu'] }} phiếu đã duyệt</div>
   </div>
   <div class="ledger-metric">
-    <div class="kpi-label">Thực thu dịch vụ (Hợp lệ)</div>
+    <div class="kpi-label">Thực thu dịch vụ (Đã duyệt)</div>
     <div class="kpi-value accent-sapphire">{{ tong_dv|vnd }}</div>
-    <div class="kpi-hint">Không tính phiếu dịch vụ đã hủy</div>
+    <div class="kpi-hint">Loại trừ phiếu chờ duyệt / từ chối / hủy</div>
   </div>
   <div class="ledger-metric">
-    <div class="kpi-label">Tổng doanh thu tháng {{ '%02d'|format(thang) }}/{{ nam }}</div>
+    <div class="kpi-label">Tổng doanh thu thực tế T{{ '%02d'|format(thang) }}/{{ nam }}</div>
     <div class="kpi-value accent-emerald">{{ tong_chung|vnd }}</div>
     <div class="kpi-hint">
-      Chờ xử lý: {{ status_summary['Chờ xử lý']['SoPhieu'] }} ({{ status_summary['Chờ xử lý']['TongTien']|vnd }}) •
-      Đã hủy: {{ status_summary['Đã hủy']['SoPhieu'] }}
+      Chờ duyệt: {{ status_summary['Chờ duyệt']['SoPhieu'] }} ({{ status_summary['Chờ duyệt']['TongTien']|vnd }}) •
+      Từ chối: {{ status_summary['Từ chối']['SoPhieu'] }} • Đã hủy: {{ status_summary['Đã hủy']['SoPhieu'] }}
     </div>
+  </div>
+</div>
+
+<div class="card no-print">
+  <h3 class="card-title"><span class="card-title-left">{{ icon('shield') }} Đối soát trạng thái Phiếu bán hàng trong tháng {{ '%02d'|format(thang) }}/{{ nam }}</span></h3>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Trạng thái chứng từ</th>
+          <th class="text-center">Số phiếu</th>
+          <th class="text-right">Tổng giá trị</th>
+          <th>Quy tắc cộng doanh thu</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="badge badge-success">Đã duyệt</span></td>
+          <td class="text-center mono"><strong>{{ status_summary['Đã duyệt']['SoPhieu'] }}</strong></td>
+          <td class="text-right" style="font-weight:700;color:var(--emerald);">{{ status_summary['Đã duyệt']['TongTien']|vnd }}</td>
+          <td>Được ghi nhận chính thức vào báo cáo doanh thu</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-warning">Chờ duyệt</span></td>
+          <td class="text-center mono">{{ status_summary['Chờ duyệt']['SoPhieu'] }}</td>
+          <td class="text-right">{{ status_summary['Chờ duyệt']['TongTien']|vnd }}</td>
+          <td>Chưa cộng doanh thu cho tới khi Quản lý phê duyệt</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-danger">Từ chối</span></td>
+          <td class="text-center mono">{{ status_summary['Từ chối']['SoPhieu'] }}</td>
+          <td class="text-right muted">{{ status_summary['Từ chối']['TongTien']|vnd }}</td>
+          <td>Loại trừ hoàn toàn &amp; đã hoàn trả tồn kho</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-danger">Đã hủy</span></td>
+          <td class="text-center mono">{{ status_summary['Đã hủy']['SoPhieu'] }}</td>
+          <td class="text-right muted">{{ status_summary['Đã hủy']['TongTien']|vnd }}</td>
+          <td>Loại trừ hoàn toàn &amp; đã hoàn trả tồn kho</td>
+        </tr>
+      </tbody>
+    </table>
   </div>
 </div>
 
@@ -78,7 +120,7 @@
 
   <div class="split-grid">
     <div>
-      <h3 class="card-title">1. Doanh thu bán hàng (Hoàn tất)</h3>
+      <h3 class="card-title">1. Doanh thu bán hàng (Đã duyệt)</h3>
       <div class="table-wrap">
         <table class="table">
           <thead>
@@ -95,18 +137,18 @@
               <tr>
                 <td>{{ loop.index }}</td>
                 <td>{{ d.Ngay|date }}</td>
-                <td class="text-center">{{ d.SoGD }}</td>
-                <td class="text-right" style="font-weight:600;color:var(--gold);">{{ d.DoanhThu|vnd }}</td>
+                <td class="text-center mono">{{ d.SoGD }}</td>
+                <td class="text-right" style="font-weight:700;color:var(--gold-600);">{{ d.DoanhThu|vnd }}</td>
                 <td class="text-right">{{ d.TyLe }}%</td>
               </tr>
             {% else %}
-              <tr><td colspan="5" class="text-center">Chưa phát sinh doanh thu bán hàng.</td></tr>
+              <tr><td colspan="5" class="text-center">Chưa phát sinh doanh thu bán hàng đã duyệt.</td></tr>
             {% endfor %}
           </tbody>
           <tfoot>
             <tr>
               <th colspan="3" class="text-right">Tổng doanh thu bán hàng:</th>
-              <th class="text-right" style="color:var(--gold);">{{ tong_ban|vnd }}</th>
+              <th class="text-right" style="color:var(--gold-600);">{{ tong_ban|vnd }}</th>
               <th class="text-right">{{ '100%' if tong_ban > 0 else '0%' }}</th>
             </tr>
           </tfoot>
@@ -115,7 +157,7 @@
     </div>
 
     <div>
-      <h3 class="card-title">2. Doanh thu dịch vụ (Thực thu)</h3>
+      <h3 class="card-title">2. Doanh thu dịch vụ (Đã duyệt)</h3>
       <div class="table-wrap">
         <table class="table">
           <thead>
@@ -132,12 +174,12 @@
               <tr>
                 <td>{{ loop.index }}</td>
                 <td>{{ d.Ngay|date }}</td>
-                <td class="text-center">{{ d.SoGD }}</td>
-                <td class="text-right" style="font-weight:600;color:var(--sapphire);">{{ d.DoanhThu|vnd }}</td>
+                <td class="text-center mono">{{ d.SoGD }}</td>
+                <td class="text-right" style="font-weight:700;color:var(--sapphire);">{{ d.DoanhThu|vnd }}</td>
                 <td class="text-right">{{ d.TyLe }}%</td>
               </tr>
             {% else %}
-              <tr><td colspan="5" class="text-center">Chưa phát sinh doanh thu dịch vụ.</td></tr>
+              <tr><td colspan="5" class="text-center">Chưa phát sinh doanh thu dịch vụ đã duyệt.</td></tr>
             {% endfor %}
           </tbody>
           <tfoot>
@@ -153,7 +195,7 @@
   </div>
 
   <div class="inset-band" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-    <strong style="font-size:0.95rem;color:var(--ink);">TỔNG DOANH THU THÁNG {{ '%02d'|format(thang) }}/{{ nam }} (Bán hàng + Dịch vụ):</strong>
+    <strong style="font-size:0.95rem;color:var(--ink);">TỔNG DOANH THU ĐÃ DUYỆT THÁNG {{ '%02d'|format(thang) }}/{{ nam }} (Bán hàng + Dịch vụ):</strong>
     <strong class="num" style="font-size:1.3rem;color:var(--emerald);">{{ tong_chung|vnd }}</strong>
   </div>
 
@@ -164,13 +206,8 @@
       <div class="signature-space"></div>
     </div>
     <div class="signature-box">
-      <strong>Kế toán cửa hàng</strong>
+      <strong>Quản lý duyệt xác nhận</strong>
       <span>(Ký, ghi rõ họ tên)</span>
-      <div class="signature-space"></div>
-    </div>
-    <div class="signature-box">
-      <strong>Quản lý cửa hàng</strong>
-      <span>(Ký duyệt)</span>
       <div class="signature-space"></div>
     </div>
   </div>
@@ -193,13 +230,13 @@
         {% for t in top %}
           <tr>
             <td>{{ loop.index }}</td>
-            <td><strong>{{ t.MaSP }}</strong></td>
+            <td class="code-mono">{{ t.MaSP }}</td>
             <td><strong>{{ t.TenSP }}</strong></td>
-            <td class="text-center">{{ t.SoLuong|qty }} {{ t.TenDVT }}</td>
-            <td class="text-right" style="font-weight:600;color:var(--gold);">{{ t.DoanhThu|vnd }}</td>
+            <td class="text-center mono">{{ t.SoLuong|qty }} {{ t.TenDVT }}</td>
+            <td class="text-right" style="font-weight:700;color:var(--gold-600);">{{ t.DoanhThu|vnd }}</td>
           </tr>
         {% else %}
-          <tr><td colspan="5" class="text-center">Chưa có dữ liệu sản phẩm bán ra trong tháng này.</td></tr>
+          <tr><td colspan="5" class="text-center">Chưa có dữ liệu sản phẩm bán ra đã duyệt trong tháng này.</td></tr>
         {% endfor %}
       </tbody>
     </table>

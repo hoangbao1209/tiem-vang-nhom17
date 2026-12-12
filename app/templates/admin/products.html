@@ -4,7 +4,7 @@
 <div class="page-header">
   <div>
     <h1>Danh sách Sản phẩm</h1>
-    <div class="page-subtitle">Quản lý danh mục vàng bạc đá quý; sản phẩm đã phát sinh giao dịch chỉ chuyển sang Ngừng kinh doanh</div>
+    <div class="page-subtitle">Bấm vào ảnh hoặc tên sản phẩm để mở chế độ xem 3D tương tác; sản phẩm đã phát sinh giao dịch chỉ chuyển Ngừng kinh doanh</div>
   </div>
   <div class="header-actions-group">
     <a class="btn btn-outline" href="{{ url_for('admin.inventory_lookup') }}">{{ icon('search', 'icon-sm') }} Tra cứu tồn kho</a>
@@ -47,8 +47,8 @@
         <tr>
           <th>STT</th>
           <th>Mã SP</th>
-          <th>Sản phẩm &amp; Quy cách</th>
-          <th>Loại SP (% lợi nhuận)</th>
+          <th>Sản phẩm &amp; Quy cách (Bấm xem 3D)</th>
+          <th>Loại SP (% LN)</th>
           <th>ĐVT</th>
           <th class="text-right">Đơn giá mua</th>
           <th class="text-right">Đơn giá bán</th>
@@ -59,25 +59,50 @@
       </thead>
       <tbody>
         {% for p in rows %}
+          {% set spec_txt = (p.ChatLieu or '—') ~ (' • ' ~ p.TuoiVang if p.TuoiVang else '') ~ (' • ' ~ p.TrongLuong if p.TrongLuong else '') %}
           <tr>
             <td>{{ loop.index }}</td>
             <td><span class="code-mono">{{ p.MaSP }}</span></td>
             <td>
               <div style="display:flex;align-items:center;gap:10px;">
-                <img src="{{ product_img(p) }}" alt="{{ p.TenSP }}" style="width:44px;height:34px;object-fit:cover;border-radius:6px;border:1px solid var(--border);flex-shrink:0;">
+                <button type="button" class="thumb-btn" title="Xem sản phẩm 3D"
+                        data-product-3d="1"
+                        data-ma="{{ p.MaSP }}"
+                        data-ten="{{ p.TenSP }}"
+                        data-loai="{{ p.TenLoaiSP }}"
+                        data-img="{{ product_img(p) }}"
+                        data-giamua="{{ p.DonGiaMua|vnd }}"
+                        data-giaban="{{ p.DonGiaBan|vnd }}"
+                        data-ton="{{ p.SoLuongTon|qty }} {{ p.TenDVT }}"
+                        data-spec="{{ spec_txt }}"
+                        data-baohanh="{{ p.BaoHanh or '' }}"
+                        data-mota="{{ p.MoTa or '' }}">
+                  <img src="{{ product_img(p) }}" alt="{{ p.TenSP }}">
+                </button>
                 <div>
-                  <strong>{{ p.TenSP }}</strong>
-                  <div class="stock-meta-sub">
-                    {{ p.ChatLieu or '—' }}{% if p.TuoiVang %} • {{ p.TuoiVang }}{% endif %}{% if p.TrongLuong %} • {{ p.TrongLuong }}{% endif %}
-                  </div>
+                  <a href="#" style="font-weight:700;color:var(--obsidian);"
+                     data-product-3d="1"
+                     data-ma="{{ p.MaSP }}"
+                     data-ten="{{ p.TenSP }}"
+                     data-loai="{{ p.TenLoaiSP }}"
+                     data-img="{{ product_img(p) }}"
+                     data-giamua="{{ p.DonGiaMua|vnd }}"
+                     data-giaban="{{ p.DonGiaBan|vnd }}"
+                     data-ton="{{ p.SoLuongTon|qty }} {{ p.TenDVT }}"
+                     data-spec="{{ spec_txt }}"
+                     data-baohanh="{{ p.BaoHanh or '' }}"
+                     data-mota="{{ p.MoTa or '' }}">
+                    {{ p.TenSP }}
+                  </a>
+                  <span class="stock-meta-sub">{{ spec_txt }}</span>
                 </div>
               </div>
             </td>
             <td>{{ p.TenLoaiSP }} <span class="badge badge-gold">+{{ p.PhanTramLoiNhuan|pct }}</span></td>
             <td>{{ p.TenDVT }}</td>
             <td class="text-right">{{ p.DonGiaMua|vnd }}</td>
-            <td class="text-right" style="font-weight:600;color:var(--gold);">{{ p.DonGiaBan|vnd }}</td>
-            <td class="text-center"><strong>{{ p.SoLuongTon|qty }}</strong></td>
+            <td class="text-right" style="font-weight:700;color:var(--gold-600);">{{ p.DonGiaBan|vnd }}</td>
+            <td class="text-center mono"><strong>{{ p.SoLuongTon|qty }}</strong></td>
             <td class="text-center">
               <span class="badge {{ 'badge-success' if p.TinhTrang == 'Đang kinh doanh' else 'badge-danger' }}">
                 {{ p.TinhTrang }}

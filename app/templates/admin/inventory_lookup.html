@@ -4,14 +4,14 @@
 <div class="page-header no-print">
   <div>
     <h1>Tra cứu Sản phẩm tồn kho</h1>
-    <div class="page-subtitle">Tra cứu số lượng tồn hiện hành, đơn vị tính, đơn giá mua, % lợi nhuận và đơn giá bán</div>
+    <div class="page-subtitle">Tra cứu tồn kho hiện hành, đơn vị tính, đơn giá bán &amp; bấm vào ảnh để xem 3D tương tác (mở cho cả 3 vai trò)</div>
   </div>
   <div class="header-actions-group">
     <button type="button" class="btn btn-outline" onclick="window.print()">{{ icon('print', 'icon-sm') }} In danh sách</button>
-    {% if has_perm('stocktakes') %}
+    {% if has_perm('create_stocktake') %}
       <a class="btn btn-dark" href="{{ url_for('admin.stocktake_create') }}">{{ icon('clipboard', 'icon-sm') }} Lập phiếu kiểm kê</a>
     {% endif %}
-    {% if has_perm('purchases') %}
+    {% if has_perm('create_purchase') %}
       <a class="btn btn-primary" href="{{ url_for('admin.purchase_create') }}">{{ icon('plus', 'icon-sm') }} Nhập thêm hàng</a>
     {% endif %}
   </div>
@@ -57,9 +57,9 @@
     <div class="voucher-sheet-brand">{{ store.TenCuaHang }}</div>
     <h2 class="voucher-sheet-title" style="font-size:1.4rem;">DANH SÁCH SẢN PHẨM TỒN KHO</h2>
     <div style="font-size:0.84rem;color:var(--text-muted);">
-      Thời điểm tra cứu: <strong>{{ today|date }}</strong> — Tổng mặt hàng: <strong>{{ rows|length }}</strong>
-      {% if has_perm('purchases') %}
-        — Tổng giá trị vốn tồn: <strong style="color:var(--gold);">{{ tong_gia_tri_von|vnd }}</strong>
+      Thời điểm tra cứu: <strong>{{ today|date }}</strong> — Tổng mặt hàng: <strong class="mono">{{ rows|length }}</strong>
+      {% if has_perm('view_reports') or has_perm('create_purchase') %}
+        — Tổng giá trị vốn tồn: <strong class="mono" style="color:var(--gold-600);">{{ tong_gia_tri_von|vnd }}</strong>
       {% endif %}
     </div>
   </div>
@@ -70,12 +70,12 @@
         <tr>
           <th>STT</th>
           <th>Mã SP</th>
-          <th>Tên sản phẩm</th>
+          <th>Tên sản phẩm (Bấm xem 3D)</th>
           <th>Loại sản phẩm</th>
           <th>ĐVT</th>
-          {% if has_perm('purchases') %}
+          {% if has_perm('view_reports') or has_perm('create_purchase') %}
             <th class="text-right">Đơn giá mua</th>
-            <th class="text-center">% Lợi nhuận</th>
+            <th class="text-center">% LN</th>
           {% endif %}
           <th class="text-right">Đơn giá bán</th>
           <th class="text-center">Số lượng tồn</th>
@@ -84,17 +84,49 @@
       </thead>
       <tbody>
         {% for r in rows %}
+          {% set spec_txt = (r.ChatLieu or '—') ~ (' • ' ~ r.TuoiVang if r.TuoiVang else '') ~ (' • ' ~ r.TrongLuong if r.TrongLuong else '') %}
           <tr>
             <td>{{ loop.index }}</td>
             <td><span class="code-mono">{{ r.MaSP }}</span></td>
-            <td><strong>{{ r.TenSP }}</strong></td>
+            <td>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <button type="button" class="thumb-btn no-print" title="Xem sản phẩm 3D"
+                        data-product-3d="1"
+                        data-ma="{{ r.MaSP }}"
+                        data-ten="{{ r.TenSP }}"
+                        data-loai="{{ r.TenLoaiSP }}"
+                        data-img="{{ product_img(r) }}"
+                        data-giamua="{{ r.DonGiaMua|vnd }}"
+                        data-giaban="{{ r.DonGiaBan|vnd }}"
+                        data-ton="{{ r.SoLuongTon|qty }} {{ r.TenDVT }}"
+                        data-spec="{{ spec_txt }}"
+                        data-baohanh="{{ r.BaoHanh or '' }}"
+                        data-mota="{{ r.MoTa or '' }}">
+                  <img src="{{ product_img(r) }}" alt="{{ r.TenSP }}">
+                </button>
+                <a href="#" style="font-weight:700;color:var(--obsidian);"
+                   data-product-3d="1"
+                   data-ma="{{ r.MaSP }}"
+                   data-ten="{{ r.TenSP }}"
+                   data-loai="{{ r.TenLoaiSP }}"
+                   data-img="{{ product_img(r) }}"
+                   data-giamua="{{ r.DonGiaMua|vnd }}"
+                   data-giaban="{{ r.DonGiaBan|vnd }}"
+                   data-ton="{{ r.SoLuongTon|qty }} {{ r.TenDVT }}"
+                   data-spec="{{ spec_txt }}"
+                   data-baohanh="{{ r.BaoHanh or '' }}"
+                   data-mota="{{ r.MoTa or '' }}">
+                  {{ r.TenSP }}
+                </a>
+              </div>
+            </td>
             <td>{{ r.TenLoaiSP }}</td>
             <td>{{ r.TenDVT }}</td>
-            {% if has_perm('purchases') %}
+            {% if has_perm('view_reports') or has_perm('create_purchase') %}
               <td class="text-right">{{ r.DonGiaMua|vnd }}</td>
               <td class="text-center"><span class="badge badge-gold">{{ r.PhanTramLoiNhuan|pct }}</span></td>
             {% endif %}
-            <td class="text-right" style="font-weight:600;color:var(--gold);">{{ r.DonGiaBan|vnd }}</td>
+            <td class="text-right" style="font-weight:700;color:var(--gold-600);">{{ r.DonGiaBan|vnd }}</td>
             <td class="text-center">
               <span class="badge {{ 'badge-danger' if r.SoLuongTon <= 0 else ('badge-warning' if r.SoLuongTon <= min_ton else 'badge-success') }}">
                 {{ r.SoLuongTon|qty }} {{ r.TenDVT }}
@@ -107,7 +139,7 @@
             </td>
           </tr>
         {% else %}
-          <tr><td colspan="{{ 10 if has_perm('purchases') else 8 }}" class="text-center">Không tìm thấy sản phẩm phù hợp tiêu chí tra cứu.</td></tr>
+          <tr><td colspan="{{ 10 if (has_perm('view_reports') or has_perm('create_purchase')) else 8 }}" class="text-center">Không tìm thấy sản phẩm phù hợp tiêu chí tra cứu.</td></tr>
         {% endfor %}
       </tbody>
     </table>

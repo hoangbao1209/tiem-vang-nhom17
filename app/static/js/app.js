@@ -1,4 +1,5 @@
-/* Tính toán tự động chứng từ, kiểm tra số lượng theo ĐVT, tồn kho bán hàng & kiểm kê theo ngày */
+/* SevenTeen Jewellers — Tính toán chứng từ, kiểm tra số lượng theo ĐVT,
+   tồn kho bán hàng, kiểm kê quá khứ, dropdown topbar & xem sản phẩm 3D */
 
 function formatVND(n) {
   const num = Number(n) || 0;
@@ -320,9 +321,10 @@ function recalcVoucher() {
 }
 
 async function reloadStocktakeAsOfDate(ngay) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ngay || "").trim())) return;
   const kkTable = document.getElementById("stocktake-items-body");
   const apiUrl = kkTable?.dataset.api;
-  if (!kkTable || !apiUrl || !ngay) return;
+  if (!kkTable || !apiUrl) return;
 
   try {
     const res = await fetch(`${apiUrl}?ngay=${encodeURIComponent(ngay)}`);
@@ -372,6 +374,91 @@ async function reloadStocktakeAsOfDate(ngay) {
   } catch (err) {
     console.error("Không thể tải tồn kho theo ngày:", err);
   }
+}
+
+/* ============================================================================
+   3D PRODUCT INSPECT VIEWER & TILT EFFECTS
+   ============================================================================ */
+function bind3DStage(stage) {
+  if (!stage || stage.dataset.bound3d === "1") return;
+  stage.dataset.bound3d = "1";
+  let rx = 0, ry = 0, dragging = false, sx = 0, sy = 0;
+
+  stage.addEventListener("pointerdown", (ev) => {
+    if (stage.classList.contains("is-zoomed")) return;
+    dragging = true;
+    sx = ev.clientX;
+    sy = ev.clientY;
+    stage.classList.remove("is-auto-3d");
+    stage.style.cursor = "grabbing";
+  });
+  window.addEventListener("pointerup", () => {
+    if (dragging) {
+      dragging = false;
+      stage.style.cursor = "grab";
+    }
+  });
+  stage.addEventListener("pointermove", (ev) => {
+    const r = stage.getBoundingClientRect();
+    const px = ((ev.clientX - r.left) / r.width) * 100;
+    const py = ((ev.clientY - r.top) / r.height) * 100;
+    stage.style.setProperty("--glare-x", `${px.toFixed(1)}%`);
+    stage.style.setProperty("--glare-y", `${py.toFixed(1)}%`);
+    if (stage.classList.contains("is-zoomed")) {
+      stage.style.setProperty("--zoom-x", `${px.toFixed(1)}%`);
+      stage.style.setProperty("--zoom-y", `${py.toFixed(1)}%`);
+      return;
+    }
+    if (dragging) {
+      ry = Math.max(-24, Math.min(24, ry + (ev.clientX - sx) * 0.25));
+      rx = Math.max(-18, Math.min(18, rx - (ev.clientY - sy) * 0.25));
+      sx = ev.clientX;
+      sy = ev.clientY;
+      stage.style.transform = `rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
+    }
+  });
+}
+
+function openProduct3DModal(el) {
+  const dlg = document.getElementById("product-3d-dialog");
+  if (!dlg || !el) return;
+  const d = el.dataset;
+  document.getElementById("p3d-title").textContent = d.ten || "Sản phẩm";
+  document.getElementById("p3d-code").textContent = d.ma || "";
+  document.getElementById("p3d-cat").textContent = d.loai || "";
+  document.getElementById("p3d-img").src = d.img || "";
+  document.getElementById("p3d-img").alt = d.ten || "";
+  document.getElementById("p3d-buy").textContent = d.giamua || "—";
+  document.getElementById("p3d-sell").textContent = d.giaban || "—";
+  document.getElementById("p3d-stock").textContent = d.ton || "—";
+  document.getElementById("p3d-spec").textContent = d.spec || "—";
+  document.getElementById("p3d-warranty").textContent = d.baohanh || "Bảo hành làm sạch & đánh bóng trọn đời";
+  document.getElementById("p3d-desc").textContent = d.mota || "Sản phẩm vàng bạc đá quý chuẩn kiểm định tại SevenTeen Jewellers.";
+
+  const stage = document.getElementById("p3d-stage");
+  stage.style.transform = "";
+  stage.classList.remove("is-zoomed");
+  stage.classList.add("is-auto-3d");
+  bind3DStage(stage);
+  dlg.showModal();
+}
+
+function initLogin3DTilt() {
+  document.querySelectorAll(".login-3d-card").forEach((card) => {
+    card.addEventListener("pointermove", (ev) => {
+      const r = card.getBoundingClientRect();
+      const x = (ev.clientX - r.left) / r.width;
+      const y = (ev.clientY - r.top) / r.height;
+      const ry = (x - 0.5) * 14;
+      const rx = (0.5 - y) * 10;
+      card.style.setProperty("--glare-x", `${(x * 100).toFixed(1)}%`);
+      card.style.setProperty("--glare-y", `${(y * 100).toFixed(1)}%`);
+      card.style.transform = `rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
+    });
+    card.addEventListener("pointerleave", () => {
+      card.style.transform = "";
+    });
+  });
 }
 
 document.addEventListener("input", (e) => {
@@ -433,21 +520,52 @@ document.addEventListener("change", (e) => {
 });
 
 document.addEventListener("click", (e) => {
+  // Đóng alert
   if (e.target.matches(".alert-close")) {
     const alertBox = e.target.closest(".alert");
     if (alertBox) alertBox.remove();
+    return;
   }
-  const toggleBtn = e.target.closest("#mobile-nav-toggle");
-  if (toggleBtn) {
-    document.querySelector(".admin-sidebar")?.classList.toggle("is-open");
-    document.querySelector(".sidebar-backdrop")?.classList.toggle("is-open");
+  // Đóng các dropdown topbar khác khi bấm ra ngoài hoặc bấm dropdown khác
+  const clickedDropdown = e.target.closest(".nav-dropdown");
+  document.querySelectorAll(".nav-dropdown[open]").forEach((dd) => {
+    if (dd !== clickedDropdown) dd.removeAttribute("open");
+  });
+
+  // Mở modal xem sản phẩm 3D
+  const p3dTrigger = e.target.closest("[data-product-3d]");
+  if (p3dTrigger) {
+    e.preventDefault();
+    openProduct3DModal(p3dTrigger);
+    return;
   }
-  if (e.target.matches(".sidebar-backdrop")) {
-    document.querySelector(".admin-sidebar")?.classList.remove("is-open");
-    document.querySelector(".sidebar-backdrop")?.classList.remove("is-open");
+  if (e.target.id === "p3d-close" || e.target.id === "p3d-close-foot") {
+    document.getElementById("product-3d-dialog")?.close();
+    return;
+  }
+  if (e.target.id === "p3d-orbit") {
+    const st = document.getElementById("p3d-stage");
+    st?.classList.remove("is-zoomed");
+    st?.classList.toggle("is-auto-3d");
+    return;
+  }
+  if (e.target.id === "p3d-zoom") {
+    const st = document.getElementById("p3d-stage");
+    st?.classList.remove("is-auto-3d");
+    st?.classList.toggle("is-zoomed");
+    return;
+  }
+  if (e.target.id === "p3d-reset") {
+    const st = document.getElementById("p3d-stage");
+    if (st) {
+      st.style.transform = "";
+      st.classList.remove("is-zoomed", "is-auto-3d");
+    }
+    return;
   }
 });
 
 document.addEventListener("DOMContentLoaded", () => {
   recalcVoucher();
+  initLogin3DTilt();
 });

@@ -3,9 +3,12 @@
 {% block content %}
 <div class="page-header">
   <div>
-    <h1>Quy định hệ thống, Tài khoản &amp; Sao lưu</h1>
-    <div class="page-subtitle">Dành riêng cho Quản lý: cấu hình các quy định động của cửa hàng, phân quyền 3 vai trò và sao lưu dữ liệu</div>
+    <h1>Quy định hệ thống &amp; Sao lưu CSDL</h1>
+    <div class="page-subtitle">Cấu hình các tham số vận hành động của cửa hàng, sao lưu / phục hồi dữ liệu và theo dõi nhật ký kiểm toán</div>
   </div>
+  {% if has_perm('manage_users') %}
+    <a class="btn btn-primary" href="{{ url_for('admin.permissions_admin') }}">{{ icon('users', 'icon-sm') }} Cấp phát quyền &amp; Tài khoản</a>
+  {% endif %}
 </div>
 
 <div class="split-grid">
@@ -44,14 +47,14 @@
         </div>
 
         <div class="inset-band" style="margin-top:4px;margin-bottom:14px;">
-          <div style="font-weight:600;font-size:0.84rem;margin-bottom:8px;">Quyền chỉnh sửa chứng từ của nhân viên (kỳ mở)</div>
+          <div style="font-weight:700;font-size:0.84rem;margin-bottom:8px;">Quyền chỉnh sửa chứng từ của nhân viên (chỉ áp dụng khi phiếu Chờ duyệt &amp; kỳ mở)</div>
           <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;cursor:pointer;margin-bottom:6px;">
             <input type="checkbox" name="ChoPhepNVBanSuaPhieu" value="1" {{ 'checked' if tham_so.ChoPhepNVBanSuaPhieu else '' }} style="width:auto;min-height:auto;">
-            Cho phép Nhân viên bán hàng chỉnh sửa Phiếu bán hàng &amp; Phiếu dịch vụ (chưa bàn giao)
+            Cho phép Nhân viên bán hàng chỉnh sửa Phiếu bán hàng &amp; Phiếu dịch vụ (khi còn Chờ duyệt)
           </label>
           <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;cursor:pointer;">
             <input type="checkbox" name="ChoPhepNVKhoSuaPhieuMua" value="1" {{ 'checked' if tham_so.ChoPhepNVKhoSuaPhieuMua else '' }} style="width:auto;min-height:auto;">
-            Cho phép Nhân viên kho chỉnh sửa Phiếu mua hàng (kỳ chưa khóa)
+            Cho phép Nhân viên kho chỉnh sửa Phiếu mua hàng (khi còn Chờ duyệt)
           </label>
         </div>
 

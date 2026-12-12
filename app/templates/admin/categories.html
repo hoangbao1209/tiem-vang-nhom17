@@ -4,72 +4,82 @@
 <div class="page-header">
   <div>
     <h1>Loại sản phẩm &amp; Đơn vị tính</h1>
-    <div class="page-subtitle">Cấu hình tỷ lệ % lợi nhuận theo loại sản phẩm và quy tắc nhập số nguyên / số thập phân theo từng đơn vị tính</div>
+    <div class="page-subtitle">Tra cứu &amp; cấu hình tỷ lệ % lợi nhuận theo loại sản phẩm và quy tắc nhập số nguyên / số thập phân theo từng đơn vị tính</div>
   </div>
 </div>
 
 <div class="split-grid">
   <div class="card">
     <h3 class="card-title"><span class="card-title-left">{{ icon('tag') }} Danh sách Loại sản phẩm</span></h3>
-    <form method="post" class="inline-add-grid">
-      <input type="hidden" name="action" value="save_cat">
-      <div class="form-group" style="margin:0;">
-        <label>Tên loại sản phẩm <span class="req">*</span></label>
-        <input type="text" name="TenLoaiSP" required placeholder="Tên loại mới">
-      </div>
-      <div class="form-group" style="margin:0;">
-        <label>Đơn vị tính <span class="req">*</span></label>
-        <select name="MaDVT" required>
-          {% for u in units %}
-            <option value="{{ u.MaDVT }}">{{ u.TenDVT }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="form-group" style="margin:0;">
-        <label>% Lợi nhuận <span class="req">*</span></label>
-        <input type="number" name="PhanTramLoiNhuan" step="0.5" min="0" max="500" required placeholder="15">
-      </div>
-      <button type="submit" class="btn btn-primary">{{ icon('plus', 'icon-sm') }} Thêm</button>
-    </form>
+    {% if has_perm('categories_manage') %}
+      <form method="post" class="inline-add-grid">
+        <input type="hidden" name="action" value="save_cat">
+        <div class="form-group" style="margin:0;">
+          <label>Tên loại sản phẩm <span class="req">*</span></label>
+          <input type="text" name="TenLoaiSP" required placeholder="Tên loại mới">
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label>Đơn vị tính <span class="req">*</span></label>
+          <select name="MaDVT" required>
+            {% for u in units %}
+              <option value="{{ u.MaDVT }}">{{ u.TenDVT }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label>% Lợi nhuận <span class="req">*</span></label>
+          <input type="number" name="PhanTramLoiNhuan" step="0.5" min="0" max="500" required placeholder="15">
+        </div>
+        <button type="submit" class="btn btn-primary">{{ icon('plus', 'icon-sm') }} Thêm</button>
+      </form>
+    {% endif %}
 
     <div class="table-wrap">
       <table class="table">
         <thead>
           <tr>
             <th>Mã</th>
-            <th>Tên loại sản phẩm <span class="req">*</span></th>
-            <th>ĐVT <span class="req">*</span></th>
-            <th>% LN <span class="req">*</span></th>
+            <th>Tên loại sản phẩm</th>
+            <th>ĐVT</th>
+            <th>% LN</th>
             <th class="text-center">Số SP</th>
-            <th class="text-right">Thao tác</th>
+            {% if has_perm('categories_manage') %}<th class="text-right">Thao tác</th>{% endif %}
           </tr>
         </thead>
         <tbody>
           {% for c in categories %}
             <tr>
-              <form method="post">
-                <input type="hidden" name="action" value="save_cat">
-                <input type="hidden" name="MaLoaiSP" value="{{ c.MaLoaiSP }}">
-                <td><strong>{{ c.MaLoaiSP }}</strong></td>
-                <td><input type="text" name="TenLoaiSP" value="{{ c.TenLoaiSP }}" required></td>
-                <td>
-                  <select name="MaDVT" required>
-                    {% for u in units %}
-                      <option value="{{ u.MaDVT }}" {{ 'selected' if u.MaDVT == c.MaDVT else '' }}>{{ u.TenDVT }}</option>
-                    {% endfor %}
-                  </select>
-                </td>
-                <td><input type="number" name="PhanTramLoiNhuan" value="{{ c.PhanTramLoiNhuan|pct_num }}" step="0.5" min="0" max="500" style="width:82px;" required></td>
-                <td class="text-center">{{ c.SoSP }}</td>
-                <td class="text-right" style="white-space:nowrap;">
-                  <button type="submit" class="btn btn-outline btn-sm">Lưu</button>
-                  <button type="submit" name="action" value="delete_cat" class="btn btn-danger btn-sm"
-                          {{ 'disabled title="Loại sản phẩm đã có sản phẩm liên kết, không thể xóa"' if c.SoSP > 0 else '' }}
-                          onclick="return confirm('Xóa loại sản phẩm {{ c.MaLoaiSP }}?');">
-                    Xóa
-                  </button>
-                </td>
-              </form>
+              {% if has_perm('categories_manage') %}
+                <form method="post">
+                  <input type="hidden" name="action" value="save_cat">
+                  <input type="hidden" name="MaLoaiSP" value="{{ c.MaLoaiSP }}">
+                  <td class="code-mono">{{ c.MaLoaiSP }}</td>
+                  <td><input type="text" name="TenLoaiSP" value="{{ c.TenLoaiSP }}" required></td>
+                  <td>
+                    <select name="MaDVT" required>
+                      {% for u in units %}
+                        <option value="{{ u.MaDVT }}" {{ 'selected' if u.MaDVT == c.MaDVT else '' }}>{{ u.TenDVT }}</option>
+                      {% endfor %}
+                    </select>
+                  </td>
+                  <td><input type="number" name="PhanTramLoiNhuan" value="{{ c.PhanTramLoiNhuan|pct_num }}" step="0.5" min="0" max="500" style="width:82px;" required></td>
+                  <td class="text-center mono">{{ c.SoSP }}</td>
+                  <td class="text-right" style="white-space:nowrap;">
+                    <button type="submit" class="btn btn-outline btn-sm">Lưu</button>
+                    <button type="submit" name="action" value="delete_cat" class="btn btn-danger btn-sm"
+                            {{ 'disabled title="Loại sản phẩm đã có sản phẩm liên kết, không thể xóa"' if c.SoSP > 0 else '' }}
+                            onclick="return confirm('Xóa loại sản phẩm {{ c.MaLoaiSP }}?');">
+                      Xóa
+                    </button>
+                  </td>
+                </form>
+              {% else %}
+                <td class="code-mono">{{ c.MaLoaiSP }}</td>
+                <td><strong>{{ c.TenLoaiSP }}</strong></td>
+                <td>{{ c.TenDVT }}</td>
+                <td><span class="badge badge-gold">{{ c.PhanTramLoiNhuan|pct }}</span></td>
+                <td class="text-center mono">{{ c.SoSP }}</td>
+              {% endif %}
             </tr>
           {% endfor %}
         </tbody>
@@ -79,57 +89,70 @@
 
   <div class="card">
     <h3 class="card-title"><span class="card-title-left">{{ icon('clipboard') }} Danh sách Đơn vị tính</span></h3>
-    <form method="post" class="inline-add-grid">
-      <input type="hidden" name="action" value="save_unit">
-      <div class="form-group" style="margin:0;">
-        <label>Tên đơn vị tính <span class="req">*</span></label>
-        <input type="text" name="TenDVT" required placeholder="Carat, Bộ...">
-      </div>
-      <div class="form-group" style="margin:0;">
-        <label>Kiểu nhập số lượng <span class="req">*</span></label>
-        <select name="ChoPhepThapPhan">
-          <option value="0">Chỉ số nguyên (Chiếc, Cặp, Viên)</option>
-          <option value="1">Cho phép số thập phân (Chỉ, Lượng)</option>
-        </select>
-      </div>
-      <button type="submit" class="btn btn-primary">{{ icon('plus', 'icon-sm') }} Thêm</button>
-    </form>
+    {% if has_perm('categories_manage') %}
+      <form method="post" class="inline-add-grid">
+        <input type="hidden" name="action" value="save_unit">
+        <div class="form-group" style="margin:0;">
+          <label>Tên đơn vị tính <span class="req">*</span></label>
+          <input type="text" name="TenDVT" required placeholder="Carat, Bộ...">
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label>Kiểu nhập số lượng <span class="req">*</span></label>
+          <select name="ChoPhepThapPhan">
+            <option value="0">Chỉ số nguyên (Chiếc, Cặp, Viên)</option>
+            <option value="1">Cho phép số thập phân (Chỉ, Lượng)</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary">{{ icon('plus', 'icon-sm') }} Thêm</button>
+      </form>
+    {% endif %}
 
     <div class="table-wrap">
       <table class="table">
         <thead>
           <tr>
             <th>Mã</th>
-            <th>Tên ĐVT <span class="req">*</span></th>
+            <th>Tên ĐVT</th>
             <th>Quy tắc số lượng</th>
             <th class="text-center">Số loại</th>
-            <th class="text-right">Thao tác</th>
+            {% if has_perm('categories_manage') %}<th class="text-right">Thao tác</th>{% endif %}
           </tr>
         </thead>
         <tbody>
           {% for u in units %}
             <tr>
-              <form method="post">
-                <input type="hidden" name="action" value="save_unit">
-                <input type="hidden" name="MaDVT" value="{{ u.MaDVT }}">
-                <td><strong>{{ u.MaDVT }}</strong></td>
-                <td><input type="text" name="TenDVT" value="{{ u.TenDVT }}" required></td>
+              {% if has_perm('categories_manage') %}
+                <form method="post">
+                  <input type="hidden" name="action" value="save_unit">
+                  <input type="hidden" name="MaDVT" value="{{ u.MaDVT }}">
+                  <td class="code-mono">{{ u.MaDVT }}</td>
+                  <td><input type="text" name="TenDVT" value="{{ u.TenDVT }}" required></td>
+                  <td>
+                    <select name="ChoPhepThapPhan">
+                      <option value="0" {{ 'selected' if not u.ChoPhepThapPhan else '' }}>Chỉ số nguyên</option>
+                      <option value="1" {{ 'selected' if u.ChoPhepThapPhan else '' }}>Cho phép thập phân</option>
+                    </select>
+                  </td>
+                  <td class="text-center mono">{{ u.SoLoai }}</td>
+                  <td class="text-right" style="white-space:nowrap;">
+                    <button type="submit" class="btn btn-outline btn-sm">Lưu</button>
+                    <button type="submit" name="action" value="delete_unit" class="btn btn-danger btn-sm"
+                            {{ 'disabled title="Đơn vị tính đang được loại sản phẩm sử dụng, không thể xóa"' if u.SoLoai > 0 else '' }}
+                            onclick="return confirm('Xóa đơn vị tính {{ u.MaDVT }}?');">
+                      Xóa
+                    </button>
+                  </td>
+                </form>
+              {% else %}
+                <td class="code-mono">{{ u.MaDVT }}</td>
+                <td><strong>{{ u.TenDVT }}</strong></td>
                 <td>
-                  <select name="ChoPhepThapPhan">
-                    <option value="0" {{ 'selected' if not u.ChoPhepThapPhan else '' }}>Chỉ số nguyên</option>
-                    <option value="1" {{ 'selected' if u.ChoPhepThapPhan else '' }}>Cho phép thập phân</option>
-                  </select>
+                  <span class="badge {{ 'badge-info' if u.ChoPhepThapPhan else 'badge-muted' }}">
+                    {{ 'Cho phép thập phân' if u.ChoPhepThapPhan else 'Chỉ số nguyên' }}
+                  </span>
                 </td>
-                <td class="text-center">{{ u.SoLoai }}</td>
-                <td class="text-right" style="white-space:nowrap;">
-                  <button type="submit" class="btn btn-outline btn-sm">Lưu</button>
-                  <button type="submit" name="action" value="delete_unit" class="btn btn-danger btn-sm"
-                          {{ 'disabled title="Đơn vị tính đang được loại sản phẩm sử dụng, không thể xóa"' if u.SoLoai > 0 else '' }}
-                          onclick="return confirm('Xóa đơn vị tính {{ u.MaDVT }}?');">
-                    Xóa
-                  </button>
-                </td>
-              </form>
+                <td class="text-center mono">{{ u.SoLoai }}</td>
+              {% endif %}
             </tr>
           {% endfor %}
         </tbody>

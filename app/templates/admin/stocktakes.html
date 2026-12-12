@@ -4,12 +4,37 @@
 <div class="page-header">
   <div>
     <h1>Danh sách Phiếu kiểm kê kho</h1>
-    <div class="page-subtitle">Biên bản đối chiếu tồn thực tế và tồn hệ thống tại ngày kiểm kê (không làm thay đổi tồn kho hệ thống)</div>
+    <div class="page-subtitle">Biên bản đối chiếu tồn thực tế và tồn hệ thống tại mốc ngày kiểm kê (không làm thay đổi tồn kho hệ thống)</div>
   </div>
-  <a class="btn btn-primary" href="{{ url_for('admin.stocktake_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu kiểm kê</a>
+  <div class="header-actions-group">
+    {% if has_perm('create_stocktake') %}
+      <a class="btn btn-primary" href="{{ url_for('admin.stocktake_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu kiểm kê</a>
+    {% endif %}
+    {% if has_perm('approve_vouchers') %}
+      <a class="btn btn-dark" href="{{ url_for('admin.approvals', loai='KK') }}">{{ icon('shield', 'icon-sm') }} Duyệt kiểm kê</a>
+    {% endif %}
+  </div>
 </div>
 
 <div class="card">
+  <form method="get" class="filter-bar">
+    <div class="form-group" style="flex:1;min-width:210px;">
+      <label>Mã phiếu / Người kiểm kê / Ghi chú</label>
+      <input type="text" name="q" value="{{ q }}" placeholder="KK2026..., Lê Quốc Huy...">
+    </div>
+    <div class="form-group">
+      <label>Trạng thái duyệt</label>
+      <select name="trang_thai">
+        <option value="">Tất cả</option>
+        <option value="Chờ duyệt" {{ 'selected' if trang_thai == 'Chờ duyệt' else '' }}>Chờ duyệt</option>
+        <option value="Đã duyệt" {{ 'selected' if trang_thai == 'Đã duyệt' else '' }}>Đã duyệt</option>
+        <option value="Từ chối" {{ 'selected' if trang_thai == 'Từ chối' else '' }}>Từ chối</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-dark">{{ icon('search', 'icon-sm') }} Tra cứu</button>
+    <a class="btn btn-outline" href="{{ url_for('admin.stocktakes') }}">Đặt lại</a>
+  </form>
+
   <div class="table-wrap">
     <table class="table">
       <thead>
@@ -20,8 +45,8 @@
           <th>Người thực hiện</th>
           <th class="text-center">Số SP</th>
           <th class="text-center">Kết quả đối chiếu</th>
-          <th>Trạng thái xác nhận</th>
-          <th>Quản lý xác nhận</th>
+          <th>Trạng thái duyệt</th>
+          <th>Quản lý duyệt</th>
           <th class="text-right">Chi tiết</th>
         </tr>
       </thead>
@@ -32,7 +57,7 @@
             <td><span class="code-mono">{{ r.SoPhieuKK }}</span></td>
             <td>{{ r.NgayKiemKe|date }}</td>
             <td>{{ r.NguoiKiemKe or r.MaNV_KiemKe }}</td>
-            <td class="text-center">{{ r.SoSP }}</td>
+            <td class="text-center mono">{{ r.SoSP }}</td>
             <td class="text-center">
               {% if r.SoChenhLech > 0 %}
                 <span class="badge badge-danger">{{ r.SoChenhLech }} dòng chênh lệch</span>
@@ -41,14 +66,14 @@
               {% endif %}
             </td>
             <td>
-              <span class="badge {{ 'badge-success' if r.TrangThaiXacNhan == 'Đã xác nhận' else 'badge-warning' }}">
+              <span class="badge {{ 'badge-success' if r.TrangThaiXacNhan == 'Đã duyệt' else ('badge-warning' if r.TrangThaiXacNhan == 'Chờ duyệt' else 'badge-danger') }}">
                 {{ r.TrangThaiXacNhan }}
               </span>
             </td>
             <td>
               {{ r.NguoiXacNhan or '—' }}
               {% if r.NgayXacNhan %}
-                <div class="stock-meta-sub">{{ r.NgayXacNhan|date }}</div>
+                <span class="stock-meta-sub">{{ r.NgayXacNhan|date }}</span>
               {% endif %}
             </td>
             <td class="text-right">

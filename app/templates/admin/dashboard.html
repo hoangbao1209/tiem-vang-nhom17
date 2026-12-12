@@ -5,40 +5,26 @@
   <div>
     <h1>
       {% if vai_tro == 'QuanLy' %}
-        Tổng quan hoạt động — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
+        Bàn điều hành Quản lý — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
       {% elif vai_tro == 'NhanVienBanHang' %}
-        Quầy bán hàng &amp; Dịch vụ — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
+        Quầy Bán hàng &amp; Dịch vụ — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
       {% else %}
-        Tổng quan kho hàng — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
+        Quản lý Nhập kho &amp; Kiểm kê — Tháng {{ '%02d'|format(thang) }}/{{ nam }}
       {% endif %}
     </h1>
     <div class="page-subtitle">
       {% if vai_tro == 'QuanLy' %}
-        Doanh thu hoàn tất, tiến độ gia công dịch vụ và tình trạng tồn kho thực tế tại {{ store.TenCuaHang }}
+        Chế độ giám sát, phê duyệt chứng từ &amp; cấp phát quyền — Quản lý không trực tiếp lập hay chỉnh sửa phiếu gốc
       {% elif vai_tro == 'NhanVienBanHang' %}
-        Lập phiếu bán hàng, tiếp nhận dịch vụ kim hoàn và theo dõi bàn giao cho khách
+        Lập phiếu bán hàng, phiếu dịch vụ, thu tiền &amp; bàn giao khách hàng — mọi phiếu mới chuyển Quản lý duyệt
       {% else %}
-        Kiểm soát nhập hàng, đối chiếu kiểm kê theo mốc ngày và cảnh báo tồn kho thấp
+        Lập phiếu mua hàng nhập kho, kiểm kê kho theo mốc ngày quá khứ &amp; theo dõi cảnh báo tồn thấp
       {% endif %}
     </div>
   </div>
-  <div class="header-actions-group">
-    {% if has_perm('sales') %}
-      <a class="btn btn-primary" href="{{ url_for('admin.sale_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu bán hàng</a>
-    {% endif %}
-    {% if has_perm('services') %}
-      <a class="btn btn-outline" href="{{ url_for('admin.service_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu dịch vụ</a>
-    {% endif %}
-    {% if has_perm('purchases') %}
-      <a class="btn {{ 'btn-outline' if vai_tro == 'QuanLy' else 'btn-primary' }}" href="{{ url_for('admin.purchase_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu mua hàng</a>
-    {% endif %}
-    {% if has_perm('stocktakes') and vai_tro == 'NhanVienKho' %}
-      <a class="btn btn-outline" href="{{ url_for('admin.stocktake_create') }}">{{ icon('clipboard', 'icon-sm') }} Lập phiếu kiểm kê</a>
-    {% endif %}
-  </div>
 </div>
 
-{# ======================== BẢNG GIÁ VÀNG NIÊM YẾT THỰC TẾ (DOMAIN SIGNATURE) ======================== #}
+{# BẢNG GIÁ VÀNG 999.9 NIÊM YẾT #}
 {% if gold_rates %}
   <div class="bullion-strip">
     <span class="bullion-strip-title">{{ icon('gem', 'icon-sm') }} Giá vàng 999.9 niêm yết</span>
@@ -48,7 +34,7 @@
           <span class="bullion-name">{{ g_item.TenSP }}</span>
           <span class="bullion-prices">
             <span>Mua</span> {{ g_item.DonGiaMua|vnd }}
-            <span>/ Bán</span> <strong style="color:var(--gold);">{{ g_item.DonGiaBan|vnd }}</strong>
+            <span>/ Bán</span> <strong>{{ g_item.DonGiaBan|vnd }}</strong>
           </span>
         </div>
       {% endfor %}
@@ -56,51 +42,300 @@
   </div>
 {% endif %}
 
-{# ======================== DẢI CHỈ SỐ PHẲNG (KHÔNG ĐÓNG 4 HỘP CARD RỜI) ======================== #}
-{% if vai_tro == 'QuanLy' %}
-  <div class="ledger-strip">
-    <div class="ledger-metric">
-      <div class="kpi-label">Doanh thu bán hoàn tất (T{{ thang }})</div>
-      <div class="kpi-value accent-gold">{{ dt_ban|vnd }}</div>
-      <div class="kpi-hint">{{ so_don_ban_thang }} hóa đơn hoàn tất</div>
+{# HERO DESK: OBSIDIAN SHEET TRÁI + TÁC VỤ NHANH PHẢI THEO VAI TRÒ #}
+<div class="desk-hero">
+  {% if vai_tro == 'QuanLy' %}
+    <div class="revenue-sheet">
+      <div>
+        <div class="sheet-label">
+          <span>DOANH THU ĐÃ DUYỆT THÁNG {{ '%02d'|format(thang) }}/{{ nam }}</span>
+          <span>CHỈ TÍNH PHIẾU ĐÃ DUYỆT</span>
+        </div>
+        <span class="revenue-number">{{ (dt_ban + dt_dv)|vnd }}</span>
+        <div style="font-size:0.84rem;color:#d7dfec;">
+          Bán hàng đã duyệt: <strong class="mono" style="color:var(--gold-200);">{{ dt_ban|vnd }}</strong> ({{ so_don_ban_thang }} phiếu) •
+          Dịch vụ đã duyệt: <strong class="mono" style="color:var(--gold-200);">{{ dt_dv|vnd }}</strong>
+        </div>
+      </div>
+      <div class="revenue-sheet-foot">
+        <span>Chờ duyệt: <strong class="mono" style="color:var(--gold-200);">{{ cho_duyet_tong }}</strong> chứng từ ({{ cho_duyet_ban }} bán, {{ cho_duyet_mua }} mua, {{ cho_duyet_dv }} DV, {{ cho_duyet_kk }} KK)</span>
+        <span>Vốn tồn: <strong class="mono" style="color:#fff;">{{ tong_gia_tri_ton|vnd }}</strong></span>
+      </div>
+      <div class="sheet-jewel">{{ icon('gem', 'icon-lg') }}</div>
     </div>
-    <div class="ledger-metric">
-      <div class="kpi-label">Thực thu dịch vụ (T{{ thang }})</div>
-      <div class="kpi-value accent-emerald">{{ dt_dv|vnd }}</div>
-      <div class="kpi-hint">{{ dv_chua_xong }} phiếu đang gia công</div>
+
+    <div class="desk-create">
+      <div class="desk-create-head">Quyền điều hành của Quản lý (Xem • Duyệt • Cấp quyền)</div>
+      <a class="create-row" href="{{ url_for('admin.approvals') }}">
+        <div class="create-icon">{{ icon('shield') }}</div>
+        <div>
+          <strong>Duyệt / Từ chối chứng từ ({{ cho_duyet_tong }} chờ)</strong>
+          <small>Phê duyệt phiếu bán, mua, dịch vụ và biên bản kiểm kê</small>
+        </div>
+        <span class="create-plus">{{ icon('check') }}</span>
+      </a>
+      <a class="create-row" href="{{ url_for('admin.permissions_admin') }}">
+        <div class="create-icon">{{ icon('users') }}</div>
+        <div>
+          <strong>Cấp phát quyền &amp; Tài khoản nhân sự</strong>
+          <small>Gán vai trò, cấp/thu hồi từng quyền nghiệp vụ chi tiết</small>
+        </div>
+        <span class="create-plus">{{ icon('key') }}</span>
+      </a>
+      <a class="create-row" href="{{ url_for('admin.report_revenue') }}">
+        <div class="create-icon">{{ icon('chart') }}</div>
+        <div>
+          <strong>Báo cáo Doanh thu &amp; Chốt / Khóa kỳ</strong>
+          <small>Đối soát riêng phiếu Đã duyệt, Chờ duyệt, Từ chối &amp; Đã hủy</small>
+        </div>
+        <span class="create-plus">{{ icon('wallet') }}</span>
+      </a>
+      <a class="create-row" href="{{ url_for('admin.inventory_lookup') }}">
+        <div class="create-icon">{{ icon('search') }}</div>
+        <div>
+          <strong>Tra cứu Tồn kho, Khách hàng &amp; Danh mục</strong>
+          <small>Xem tồn kho thực tế, lịch sử giao dịch và kiểm tra sản phẩm 3D</small>
+        </div>
+        <span class="create-plus">{{ icon('search') }}</span>
+      </a>
     </div>
-    <div class="ledger-metric">
-      <div class="kpi-label">Giá trị nhập kho (T{{ thang }})</div>
-      <div class="kpi-value">{{ gia_tri_mua_thang|vnd }}</div>
-      <div class="kpi-hint">{{ phieu_mua_thang }} phiếu mua hợp lệ</div>
+
+  {% elif vai_tro == 'NhanVienBanHang' %}
+    <div class="revenue-sheet">
+      <div>
+        <div class="sheet-label">
+          <span>QUẦY GIAO DỊCH THÁNG {{ '%02d'|format(thang) }}/{{ nam }}</span>
+          <span>NHÂN VIÊN BÁN HÀNG</span>
+        </div>
+        <span class="revenue-number">{{ so_don_ban_thang }} phiếu bán đã duyệt</span>
+        <div style="font-size:0.84rem;color:#d7dfec;">
+          Đang chờ Quản lý duyệt: <strong class="mono" style="color:var(--gold-200);">{{ cho_duyet_ban }}</strong> phiếu bán •
+          <strong class="mono" style="color:var(--gold-200);">{{ cho_duyet_dv }}</strong> phiếu dịch vụ
+        </div>
+      </div>
+      <div class="revenue-sheet-foot">
+        <span>Dịch vụ đang gia công: <strong class="mono" style="color:var(--gold-200);">{{ dv_chua_xong }}</strong> phiếu</span>
+        <span>Sản phẩm đang bán: <strong class="mono" style="color:#fff;">{{ tong_sp }}</strong> mẫu</span>
+      </div>
+      <div class="sheet-jewel">{{ icon('receipt', 'icon-lg') }}</div>
     </div>
-    <div class="ledger-metric">
-      <div class="kpi-label">Cảnh báo tồn thấp (≤ {{ min_ton }})</div>
-      <div class="kpi-value {{ 'accent-ruby' if low_stock|length > 0 else 'accent-emerald' }}">{{ low_stock|length }} mẫu</div>
-      <div class="kpi-hint">{{ tong_sp }} sản phẩm • {{ kk_cho_duyet }} kiểm kê chờ duyệt</div>
+
+    <div class="desk-create">
+      <div class="desk-create-head">Tác vụ nhanh tại Quầy bán hàng &amp; Dịch vụ</div>
+      {% if has_perm('create_sale') %}
+        <a class="create-row" href="{{ url_for('admin.sale_create') }}">
+          <div class="create-icon">{{ icon('receipt') }}</div>
+          <div>
+            <strong>Lập Phiếu bán hàng mới</strong>
+            <small>Hiển thị tồn kho trực tiếp, tính tiền thừa &amp; gửi Quản lý duyệt</small>
+          </div>
+          <span class="create-plus">{{ icon('plus') }}</span>
+        </a>
+      {% endif %}
+      {% if has_perm('create_service') %}
+        <a class="create-row" href="{{ url_for('admin.service_create') }}">
+          <div class="create-icon">{{ icon('wrench') }}</div>
+          <div>
+            <strong>Lập Phiếu dịch vụ kim hoàn</strong>
+            <small>Đánh bóng, khắc laser, chỉnh ni tay • thu đặt cọc tối thiểu {{ ti_le_tra_truoc_pct }}%</small>
+          </div>
+          <span class="create-plus">{{ icon('plus') }}</span>
+        </a>
+        <a class="create-row" href="{{ url_for('admin.service_status_board') }}">
+          <div class="create-icon">{{ icon('clock') }}</div>
+          <div>
+            <strong>Bàn giao &amp; Thu tiền dịch vụ</strong>
+            <small>{{ dv_chua_xong }} phiếu có hạng mục đang chờ bàn giao cho khách</small>
+          </div>
+          <span class="create-plus">{{ icon('check') }}</span>
+        </a>
+      {% endif %}
+      <a class="create-row" href="{{ url_for('admin.customers_admin') }}">
+        <div class="create-icon">{{ icon('users') }}</div>
+        <div>
+          <strong>Tra cứu Khách hàng &amp; Tồn kho</strong>
+          <small>Tìm nhanh theo số điện thoại chuẩn hóa và xem lịch sử mua/dịch vụ</small>
+        </div>
+        <span class="create-plus">{{ icon('search') }}</span>
+      </a>
+    </div>
+
+  {% else %}
+    {# NHÂN VIÊN KHO #}
+    <div class="revenue-sheet">
+      <div>
+        <div class="sheet-label">
+          <span>TỔNG GIÁ TRỊ VỐN TỒN KHO HIỆN HÀNH</span>
+          <span>NHÂN VIÊN KHO</span>
+        </div>
+        <span class="revenue-number">{{ tong_gia_tri_ton|vnd }}</span>
+        <div style="font-size:0.84rem;color:#d7dfec;">
+          Đang kinh doanh: <strong class="mono" style="color:var(--gold-200);">{{ tong_sp }}</strong> sản phẩm •
+          Cảnh báo tồn thấp (≤ {{ min_ton }}): <strong class="mono" style="color:#fda4af;">{{ low_stock|length }}</strong> mẫu
+        </div>
+      </div>
+      <div class="revenue-sheet-foot">
+        <span>Chờ Quản lý duyệt: <strong class="mono" style="color:var(--gold-200);">{{ cho_duyet_mua }}</strong> phiếu mua • <strong class="mono" style="color:var(--gold-200);">{{ cho_duyet_kk }}</strong> kiểm kê</span>
+        <span>Nhập kho T{{ thang }} (đã duyệt): <strong class="mono" style="color:#fff;">{{ phieu_mua_thang }}</strong> phiếu</span>
+      </div>
+      <div class="sheet-jewel">{{ icon('package', 'icon-lg') }}</div>
+    </div>
+
+    <div class="desk-create">
+      <div class="desk-create-head">Tác vụ nhanh tại Bộ phận Kho</div>
+      {% if has_perm('create_purchase') %}
+        <a class="create-row" href="{{ url_for('admin.purchase_create') }}">
+          <div class="create-icon">{{ icon('package') }}</div>
+          <div>
+            <strong>Lập Phiếu mua hàng (Nhập kho)</strong>
+            <small>Kiểm tra giá nhập > 0, số lượng theo ĐVT &amp; gửi Quản lý duyệt</small>
+          </div>
+          <span class="create-plus">{{ icon('plus') }}</span>
+        </a>
+      {% endif %}
+      {% if has_perm('create_stocktake') %}
+        <a class="create-row" href="{{ url_for('admin.stocktake_create') }}">
+          <div class="create-icon">{{ icon('clipboard') }}</div>
+          <div>
+            <strong>Lập Phiếu kiểm kê kho</strong>
+            <small>Tự động tính đúng tồn hệ thống tại mốc ngày kiểm kê quá khứ</small>
+          </div>
+          <span class="create-plus">{{ icon('plus') }}</span>
+        </a>
+      {% endif %}
+      <a class="create-row" href="{{ url_for('admin.inventory_lookup', muc_ton='sap_het') }}">
+        <div class="create-icon">{{ icon('alert') }}</div>
+        <div>
+          <strong>Tra cứu Sản phẩm tồn thấp ({{ low_stock|length }} mẫu)</strong>
+          <small>Lọc nhanh mặt hàng sắp hết hoặc đã hết để lập đơn nhập bổ sung</small>
+        </div>
+        <span class="create-plus">{{ icon('search') }}</span>
+      </a>
+      <a class="create-row" href="{{ url_for('admin.purchases') }}">
+        <div class="create-icon">{{ icon('search') }}</div>
+        <div>
+          <strong>Tra cứu Chứng từ &amp; Nhà cung cấp</strong>
+          <small>Xem trạng thái duyệt phiếu mua hàng, phiếu bán và kiểm kê</small>
+        </div>
+        <span class="create-plus">{{ icon('search') }}</span>
+      </a>
+    </div>
+  {% endif %}
+</div>
+
+{# 4 RIBBON METRICS (CRISP MONTSERRAT NUMBERS) #}
+<div class="desk-ribbon">
+  <a class="ribbon-card" href="{{ url_for('admin.sales') }}">
+    <div class="ribbon-icon">{{ icon('receipt') }}</div>
+    <div>
+      <span>Phiếu bán hàng (T{{ thang }})</span>
+      <b>{{ so_don_ban_thang }} đã duyệt</b>
+      <small>{{ cho_duyet_ban }} phiếu chờ duyệt</small>
+    </div>
+  </a>
+  <a class="ribbon-card" href="{{ url_for('admin.purchases') }}">
+    <div class="ribbon-icon">{{ icon('package') }}</div>
+    <div>
+      <span>Nhập kho tháng {{ thang }}</span>
+      <b>{{ phieu_mua_thang }} đã duyệt</b>
+      <small>{{ cho_duyet_mua }} phiếu chờ duyệt</small>
+    </div>
+  </a>
+  <a class="ribbon-card" href="{{ url_for('admin.services_vouchers') }}">
+    <div class="ribbon-icon">{{ icon('wrench') }}</div>
+    <div>
+      <span>Dịch vụ đang gia công</span>
+      <b>{{ dv_chua_xong }} phiếu</b>
+      <small>{{ cho_duyet_dv }} phiếu chờ duyệt</small>
+    </div>
+  </a>
+  <a class="ribbon-card" href="{{ url_for('admin.inventory_lookup', muc_ton='sap_het') }}">
+    <div class="ribbon-icon">{{ icon('alert') }}</div>
+    <div>
+      <span>Cảnh báo tồn thấp (≤ {{ min_ton }})</span>
+      <b style="color:{{ 'var(--ruby)' if low_stock|length > 0 else 'var(--emerald)' }};">{{ low_stock|length }} mẫu</b>
+      <small>{{ cho_duyet_kk }} kiểm kê chờ duyệt</small>
+    </div>
+  </a>
+</div>
+
+{# HÀNG ĐỢI CHỜ DUYỆT (HIỂN THỊ CHO NGƯỜI CÓ QUYỀN DUYỆT) #}
+{% if has_perm('approve_vouchers') and pending_queue %}
+  <div class="card">
+    <div class="card-title">
+      <span class="card-title-left">{{ icon('shield') }} Chứng từ đang chờ phê duyệt ({{ cho_duyet_tong }})</span>
+      <a class="btn btn-primary btn-sm" href="{{ url_for('admin.approvals') }}">Mở hàng đợi duyệt đầy đủ</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Loại</th>
+            <th>Số phiếu</th>
+            <th>Ngày lập</th>
+            <th>Khách hàng / NCC / Nội dung</th>
+            <th>Người lập</th>
+            <th class="text-right">Giá trị</th>
+            <th class="text-right">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in pending_queue %}
+            {% if r.Loai == 'PB' %}
+              {% set detail_url = url_for('admin.sale_detail', so_phieu=r.SoPhieu) %}
+              {% set approve_url = url_for('admin.sale_approve', so_phieu=r.SoPhieu) %}
+            {% elif r.Loai == 'PM' %}
+              {% set detail_url = url_for('admin.purchase_detail', so_phieu=r.SoPhieu) %}
+              {% set approve_url = url_for('admin.purchase_approve', so_phieu=r.SoPhieu) %}
+            {% elif r.Loai == 'PDV' %}
+              {% set detail_url = url_for('admin.service_detail', so_phieu=r.SoPhieu) %}
+              {% set approve_url = url_for('admin.service_approve', so_phieu=r.SoPhieu) %}
+            {% else %}
+              {% set detail_url = url_for('admin.stocktake_detail', so_phieu_kk=r.SoPhieu) %}
+              {% set approve_url = url_for('admin.stocktake_confirm', so_phieu_kk=r.SoPhieu) %}
+            {% endif %}
+            <tr>
+              <td><span class="badge badge-dark">{{ r.TenLoai }}</span></td>
+              <td><a href="{{ detail_url }}" class="code-mono" style="color:var(--gold-600);">{{ r.SoPhieu }}</a></td>
+              <td>{{ r.NgayLap|date }}</td>
+              <td><strong>{{ r.DoiTuong }}</strong></td>
+              <td>{{ r.NguoiLap or r.MaNV_Lap }}</td>
+              <td class="text-right" style="font-weight:700;color:var(--gold-600);">
+                {{ (r.SoDong ~ ' sản phẩm') if r.Loai == 'KK' else (r.GiaTri|vnd) }}
+              </td>
+              <td class="text-right" style="white-space:nowrap;">
+                <a class="btn btn-outline btn-sm" href="{{ detail_url }}">Chi tiết</a>
+                {% if r.MaNV_Lap != g.user.MaNV %}
+                  <form action="{{ approve_url }}" method="post" style="display:inline;">
+                    <input type="hidden" name="next" value="{{ url_for('admin.dashboard') }}">
+                    <button type="submit" class="btn btn-success btn-sm">{{ icon('check', 'icon-sm') }} Duyệt nhanh</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
   </div>
+{% endif %}
 
+{# BIỂU ĐỒ DOANH THU 6 THÁNG + CẢNH BÁO TỒN THẤP (CHO QUẢN LÝ / NGƯỜI ĐƯỢC CẤP QUYỀN BÁO CÁO) #}
+{% if monthly_series %}
   <div class="split-grid-wide">
     <div class="card">
       <div class="card-title">
-        <span class="card-title-left">{{ icon('chart') }} Doanh thu hoàn tất 6 tháng gần nhất</span>
+        <span class="card-title-left">{{ icon('chart') }} Doanh thu đã duyệt 6 tháng gần nhất</span>
         <a class="btn btn-outline btn-sm" href="{{ url_for('admin.report_revenue') }}">Xem báo cáo chi tiết</a>
       </div>
-
-      {# Handcrafted SVG Revenue Chart with Gridlines & Y-Axis Ticks #}
       <div class="atelier-chart-wrap">
         <svg class="atelier-chart-svg" viewBox="0 0 600 240" role="img" aria-label="Biểu đồ doanh thu 6 tháng gần nhất">
-          {# Horizontal grid lines (0%, 50%, 100%) #}
           <line x1="62" y1="26" x2="588" y2="26" class="chart-grid-line" />
           <line x1="62" y1="110" x2="588" y2="110" class="chart-grid-line" />
           <line x1="62" y1="194" x2="588" y2="194" class="chart-axis-line" />
-
-          {# Y-axis ticks #}
           <text x="54" y="30" text-anchor="end" class="chart-axis-label">{{ (chart_max / 1000000)|round(0)|int }}tr</text>
           <text x="54" y="114" text-anchor="end" class="chart-axis-label">{{ (chart_max / 2000000)|round(0)|int }}tr</text>
           <text x="54" y="198" text-anchor="end" class="chart-axis-label">0</text>
-
           {% for m in monthly_series %}
             {% set bar_h = (m.pct_h * 1.68)|round(1) %}
             {% set bar_y = (194 - bar_h)|round(1) %}
@@ -123,9 +358,9 @@
           {% endfor %}
         </svg>
         <div class="chart-legend">
-          <span><span class="legend-dot" style="background-color:var(--gold);"></span>Tháng hiện tại (T{{ thang }}/{{ nam }})</span>
-          <span><span class="legend-dot" style="background-color:#d8cfc0;"></span>Các tháng trước</span>
-          <span style="margin-left:auto;">Chỉ tính phiếu bán Hoàn tất &amp; thực thu dịch vụ</span>
+          <span><span class="legend-dot" style="background-color:var(--gold-500);"></span>Tháng hiện tại (T{{ thang }}/{{ nam }})</span>
+          <span><span class="legend-dot" style="background-color:#d6c5a3;"></span>Các tháng trước</span>
+          <span style="margin-left:auto;">Chỉ cộng chứng từ trạng thái Đã duyệt</span>
         </div>
       </div>
     </div>
@@ -139,11 +374,7 @@
         <div class="table-wrap">
           <table class="table">
             <thead>
-              <tr>
-                <th>Mã SP</th>
-                <th>Sản phẩm</th>
-                <th class="text-right">Tồn kho</th>
-              </tr>
+              <tr><th>Mã SP</th><th>Sản phẩm</th><th class="text-right">Tồn kho</th></tr>
             </thead>
             <tbody>
               {% for p in low_stock[:6] %}
@@ -161,12 +392,15 @@
           </table>
         </div>
       {% else %}
-        <p style="color:var(--text-muted);margin:0;">Tồn kho tất cả sản phẩm hiện đang ở mức an toàn.</p>
+        <p class="muted" style="margin:0;">Tất cả sản phẩm hiện đang ở mức tồn an toàn.</p>
       {% endif %}
     </div>
   </div>
+{% endif %}
 
-  <div class="split-grid">
+{# BẢNG CHỨNG TỪ GẦN ĐÂY THEO VAI TRÒ #}
+<div class="split-grid">
+  {% if vai_tro in ('QuanLy', 'NhanVienBanHang') %}
     <div class="card">
       <div class="card-title">
         <span class="card-title-left">{{ icon('receipt') }} Phiếu bán hàng gần đây</span>
@@ -175,24 +409,19 @@
       <div class="table-wrap">
         <table class="table">
           <thead>
-            <tr>
-              <th>Số phiếu</th>
-              <th>Khách hàng</th>
-              <th>Trạng thái</th>
-              <th class="text-right">Tổng tiền</th>
-            </tr>
+            <tr><th>Số phiếu</th><th>Khách hàng</th><th>Trạng thái</th><th class="text-right">Tổng tiền</th></tr>
           </thead>
           <tbody>
             {% for o in recent_sales %}
               <tr>
-                <td><a href="{{ url_for('admin.sale_detail', so_phieu=o.SoPhieuBan) }}" class="code-mono" style="color:var(--gold);">{{ o.SoPhieuBan }}</a></td>
-                <td>{{ o.TenKhachHang or 'Khách lẻ' }}<div class="stock-meta-sub">{{ o.SoDienThoai or '' }}</div></td>
+                <td><a href="{{ url_for('admin.sale_detail', so_phieu=o.SoPhieuBan) }}" class="code-mono" style="color:var(--gold-600);">{{ o.SoPhieuBan }}</a></td>
+                <td>{{ o.TenKhachHang or 'Khách lẻ' }}<span class="stock-meta-sub mono">{{ o.SoDienThoai or '' }}</span></td>
                 <td>
-                  <span class="badge {{ 'badge-success' if o.TrangThai == 'Hoàn tất' else ('badge-danger' if o.TrangThai == 'Đã hủy' else 'badge-warning') }}">
+                  <span class="badge {{ 'badge-success' if o.TrangThai == 'Đã duyệt' else ('badge-warning' if o.TrangThai == 'Chờ duyệt' else 'badge-danger') }}">
                     {{ o.TrangThai }}
                   </span>
                 </td>
-                <td class="text-right" style="font-weight:600;">{{ o.TongTien|vnd }}</td>
+                <td class="text-right" style="font-weight:700;">{{ o.TongTien|vnd }}</td>
               </tr>
             {% else %}
               <tr><td colspan="4" class="text-center">Chưa có phiếu bán hàng.</td></tr>
@@ -205,29 +434,25 @@
     <div class="card">
       <div class="card-title">
         <span class="card-title-left">{{ icon('wrench') }} Phiếu dịch vụ gần đây</span>
-        <a class="btn btn-outline btn-sm" href="{{ url_for('admin.service_status_board') }}">Theo dõi tiến độ</a>
+        <a class="btn btn-outline btn-sm" href="{{ url_for('admin.service_status_board') }}">Tiến độ dịch vụ</a>
       </div>
       <div class="table-wrap">
         <table class="table">
           <thead>
-            <tr>
-              <th>Số phiếu</th>
-              <th>Khách hàng</th>
-              <th>Tình trạng</th>
-              <th class="text-right">Tổng tiền</th>
-            </tr>
+            <tr><th>Số phiếu</th><th>Khách hàng</th><th>Duyệt / Tiến độ</th><th class="text-right">Tổng tiền</th></tr>
           </thead>
           <tbody>
             {% for sv in recent_services %}
               <tr>
-                <td><a href="{{ url_for('admin.service_detail', so_phieu=sv.SoPhieuDV) }}" class="code-mono" style="color:var(--gold);">{{ sv.SoPhieuDV }}</a></td>
-                <td>{{ sv.TenKhachHang }}<div class="stock-meta-sub">{{ sv.SoDienThoai }}</div></td>
+                <td><a href="{{ url_for('admin.service_detail', so_phieu=sv.SoPhieuDV) }}" class="code-mono" style="color:var(--gold-600);">{{ sv.SoPhieuDV }}</a></td>
+                <td>{{ sv.TenKhachHang }}<span class="stock-meta-sub mono">{{ sv.SoDienThoai }}</span></td>
                 <td>
-                  <span class="badge {{ 'badge-success' if sv.TinhTrang == 'Hoàn thành' else ('badge-danger' if sv.TinhTrang == 'Đã hủy' else 'badge-warning') }}">
-                    {{ sv.TinhTrang }}
+                  <span class="badge {{ 'badge-success' if sv.TrangThai == 'Đã duyệt' else ('badge-warning' if sv.TrangThai == 'Chờ duyệt' else 'badge-danger') }}">
+                    {{ sv.TrangThai }}
                   </span>
+                  <span class="stock-meta-sub">{{ sv.TinhTrang }}</span>
                 </td>
-                <td class="text-right" style="font-weight:600;">{{ sv.TongTien|vnd }}</td>
+                <td class="text-right" style="font-weight:700;">{{ sv.TongTien|vnd }}</td>
               </tr>
             {% else %}
               <tr><td colspan="4" class="text-center">Chưa có phiếu dịch vụ.</td></tr>
@@ -236,158 +461,8 @@
         </table>
       </div>
     </div>
-  </div>
-
-{% elif vai_tro == 'NhanVienBanHang' %}
-  <div class="ledger-strip">
-    <div class="ledger-metric">
-      <div class="kpi-label">Phiếu bán hoàn tất (T{{ thang }})</div>
-      <div class="kpi-value accent-gold">{{ so_don_ban_thang }} phiếu</div>
-      <div class="kpi-hint"><a href="{{ url_for('admin.sales') }}">Tra cứu danh sách phiếu bán</a></div>
-    </div>
-    <div class="ledger-metric">
-      <div class="kpi-label">Phiếu dịch vụ chưa hoàn thành</div>
-      <div class="kpi-value accent-amber">{{ dv_chua_xong }} phiếu</div>
-      <div class="kpi-hint"><a href="{{ url_for('admin.service_status_board') }}">Cập nhật bàn giao</a></div>
-    </div>
-    <div class="ledger-metric">
-      <div class="kpi-label">Sản phẩm đang kinh doanh</div>
-      <div class="kpi-value">{{ tong_sp }} mẫu</div>
-      <div class="kpi-hint"><a href="{{ url_for('admin.inventory_lookup') }}">Tra cứu tồn kho &amp; giá bán</a></div>
-    </div>
-  </div>
-
-  <div class="split-grid">
-    <div class="card">
-      <div class="card-title">
-        <span class="card-title-left">{{ icon('receipt') }} Phiếu bán hàng gần đây</span>
-        <a class="btn btn-outline btn-sm" href="{{ url_for('admin.sales') }}">Tra cứu phiếu bán</a>
-      </div>
-      <div class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Số phiếu</th>
-              <th>Khách hàng</th>
-              <th>Ngày lập</th>
-              <th class="text-right">Tổng tiền</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for o in recent_sales %}
-              <tr>
-                <td><a href="{{ url_for('admin.sale_detail', so_phieu=o.SoPhieuBan) }}" class="code-mono" style="color:var(--gold);">{{ o.SoPhieuBan }}</a></td>
-                <td>{{ o.TenKhachHang or 'Khách lẻ' }}<div class="stock-meta-sub">{{ o.SoDienThoai or '' }}</div></td>
-                <td>{{ o.NgayLap|date }}</td>
-                <td class="text-right" style="font-weight:600;">{{ o.TongTien|vnd }}</td>
-              </tr>
-            {% else %}
-              <tr><td colspan="4" class="text-center">Chưa có phiếu bán hàng.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">
-        <span class="card-title-left">{{ icon('wrench') }} Phiếu dịch vụ cần theo dõi</span>
-        <a class="btn btn-outline btn-sm" href="{{ url_for('admin.service_status_board') }}">Bảng tiến độ</a>
-      </div>
-      <div class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Số phiếu</th>
-              <th>Khách hàng</th>
-              <th>Tình trạng</th>
-              <th class="text-right">Tổng tiền</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for sv in recent_services %}
-              <tr>
-                <td><a href="{{ url_for('admin.service_detail', so_phieu=sv.SoPhieuDV) }}" class="code-mono" style="color:var(--gold);">{{ sv.SoPhieuDV }}</a></td>
-                <td>{{ sv.TenKhachHang }}<div class="stock-meta-sub">{{ sv.SoDienThoai }}</div></td>
-                <td>
-                  <span class="badge {{ 'badge-success' if sv.TinhTrang == 'Hoàn thành' else ('badge-danger' if sv.TinhTrang == 'Đã hủy' else 'badge-warning') }}">
-                    {{ sv.TinhTrang }}
-                  </span>
-                </td>
-                <td class="text-right" style="font-weight:600;">{{ sv.TongTien|vnd }}</td>
-              </tr>
-            {% else %}
-              <tr><td colspan="4" class="text-center">Chưa có phiếu dịch vụ.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-{% else %}
-  {# NHÂN VIÊN KHO #}
-  <div class="ledger-strip">
-    <div class="ledger-metric">
-      <div class="kpi-label">Sản phẩm đang quản lý</div>
-      <div class="kpi-value">{{ tong_sp }} mẫu</div>
-      <div class="kpi-hint"><a href="{{ url_for('admin.inventory_lookup') }}">Tra cứu tồn kho hiện tại</a></div>
-    </div>
-    <div class="ledger-metric">
-      <div class="kpi-label">Sản phẩm tồn thấp (≤ {{ min_ton }})</div>
-      <div class="kpi-value {{ 'accent-ruby' if low_stock|length > 0 else 'accent-emerald' }}">{{ low_stock|length }} mẫu</div>
-      <div class="kpi-hint"><a href="{{ url_for('admin.inventory_lookup', muc_ton='sap_het') }}">Danh sách cần nhập bổ sung</a></div>
-    </div>
-    <div class="ledger-metric">
-      <div class="kpi-label">Phiếu mua hàng (T{{ thang }})</div>
-      <div class="kpi-value accent-gold">{{ phieu_mua_thang }} phiếu</div>
-      <div class="kpi-hint">Vốn tồn hiện hành: {{ tong_gia_tri_ton|vnd }}</div>
-    </div>
-    <div class="ledger-metric">
-      <div class="kpi-label">Biên bản kiểm kê chờ duyệt</div>
-      <div class="kpi-value accent-amber">{{ kk_cho_duyet }} biên bản</div>
-      <div class="kpi-hint"><a href="{{ url_for('admin.stocktakes') }}">Xem danh sách kiểm kê</a></div>
-    </div>
-  </div>
-
-  <div class="split-grid">
-    <div class="card">
-      <div class="card-title">
-        <span class="card-title-left">{{ icon('alert') }} Sản phẩm cần nhập bổ sung (Tồn ≤ {{ min_ton }})</span>
-        <a class="btn btn-outline btn-sm" href="{{ url_for('admin.purchase_create') }}">Lập phiếu mua</a>
-      </div>
-      {% if low_stock %}
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th>Mã SP</th>
-                <th>Tên sản phẩm</th>
-                <th>Loại SP</th>
-                <th class="text-right">Tồn kho</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for p in low_stock[:8] %}
-                <tr>
-                  <td><span class="code-mono">{{ p.MaSP }}</span></td>
-                  <td>{{ p.TenSP }}</td>
-                  <td>{{ p.TenLoaiSP }}</td>
-                  <td class="text-right">
-                    <span class="badge {{ 'badge-danger' if p.SoLuongTon <= 0 else 'badge-warning' }}">
-                      {{ p.SoLuongTon|qty }} {{ p.TenDVT }}
-                    </span>
-                  </td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      {% else %}
-        <p style="color:var(--text-muted);margin:0;">Tất cả sản phẩm trong kho hiện đều ở mức an toàn.</p>
-      {% endif %}
-    </div>
-
+  {% else %}
+    {# NHÂN VIÊN KHO #}
     <div class="card">
       <div class="card-title">
         <span class="card-title-left">{{ icon('package') }} Phiếu mua hàng gần đây</span>
@@ -396,20 +471,19 @@
       <div class="table-wrap">
         <table class="table">
           <thead>
-            <tr>
-              <th>Số phiếu</th>
-              <th>Nhà cung cấp</th>
-              <th>Ngày lập</th>
-              <th class="text-right">Tổng tiền</th>
-            </tr>
+            <tr><th>Số phiếu</th><th>Nhà cung cấp</th><th>Trạng thái</th><th class="text-right">Tổng tiền</th></tr>
           </thead>
           <tbody>
             {% for pm in recent_purchases %}
               <tr>
-                <td><a href="{{ url_for('admin.purchase_detail', so_phieu=pm.SoPhieuMua) }}" class="code-mono" style="color:var(--gold);">{{ pm.SoPhieuMua }}</a></td>
-                <td>{{ pm.TenNCC }}</td>
-                <td>{{ pm.NgayLap|date }}</td>
-                <td class="text-right" style="font-weight:600;">{{ pm.TongTien|vnd }}</td>
+                <td><a href="{{ url_for('admin.purchase_detail', so_phieu=pm.SoPhieuMua) }}" class="code-mono" style="color:var(--gold-600);">{{ pm.SoPhieuMua }}</a></td>
+                <td>{{ pm.TenNCC }}<span class="stock-meta-sub">{{ pm.NgayLap|date }}</span></td>
+                <td>
+                  <span class="badge {{ 'badge-success' if pm.TrangThai == 'Đã duyệt' else ('badge-warning' if pm.TrangThai == 'Chờ duyệt' else 'badge-danger') }}">
+                    {{ pm.TrangThai }}
+                  </span>
+                </td>
+                <td class="text-right" style="font-weight:700;">{{ pm.TongTien|vnd }}</td>
               </tr>
             {% else %}
               <tr><td colspan="4" class="text-center">Chưa có phiếu mua hàng.</td></tr>
@@ -418,6 +492,42 @@
         </table>
       </div>
     </div>
-  </div>
-{% endif %}
+
+    <div class="card">
+      <div class="card-title">
+        <span class="card-title-left">{{ icon('clipboard') }} Phiếu kiểm kê kho gần đây</span>
+        <a class="btn btn-outline btn-sm" href="{{ url_for('admin.stocktakes') }}">Xem tất cả</a>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr><th>Số phiếu</th><th>Ngày kiểm kê</th><th>Chênh lệch</th><th>Trạng thái</th></tr>
+          </thead>
+          <tbody>
+            {% for kk in recent_stocktakes %}
+              <tr>
+                <td><a href="{{ url_for('admin.stocktake_detail', so_phieu_kk=kk.SoPhieuKK) }}" class="code-mono" style="color:var(--gold-600);">{{ kk.SoPhieuKK }}</a></td>
+                <td>{{ kk.NgayKiemKe|date }}</td>
+                <td>
+                  {% if kk.SoChenhLech > 0 %}
+                    <span class="badge badge-danger">{{ kk.SoChenhLech }} dòng lệch</span>
+                  {% else %}
+                    <span class="badge badge-success">Khớp 100%</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="badge {{ 'badge-success' if kk.TrangThaiXacNhan == 'Đã duyệt' else ('badge-warning' if kk.TrangThaiXacNhan == 'Chờ duyệt' else 'badge-danger') }}">
+                    {{ kk.TrangThaiXacNhan }}
+                  </span>
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="4" class="text-center">Chưa có biên bản kiểm kê.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+</div>
 {% endblock %}

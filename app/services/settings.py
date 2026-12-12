@@ -1,4 +1,4 @@
-"""Tầng Nghiệp vụ (Business Layer): Xác thực người dùng, Phân quyền 3 vai trò,
+"""Tầng Nghiệp vụ (Business Layer): Xác thực người dùng, Cấp phát quyền động (3 vai trò + QuyenChiTiet),
 Thay đổi quy định hệ thống (THAMSO), Nhật ký thay đổi, và Sao lưu / Phục hồi CSDL.
 """
 import os
@@ -10,12 +10,18 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .. import db as db_mod
 from .. import repositories as repo
+from ..permissions import (
+    PERM_DEFS,
+    PERM_KEYS,
+    VALID_ROLES,
+    default_perms_for_role,
+    resolve_user_perms,
+    serialize_user_perms,
+)
 from ..utils import BusinessError, ROLE_LABELS, to_float, to_int, validate_phone
 
-VALID_ROLES = ("QuanLy", "NhanVienBanHang", "NhanVienKho")
 
-
-# ------------------------------------------------------------------ XÁC THỰC & TÀI KHOẢN
+# ------------------------------------------------------------------ XÁC THỰC & TÀI KHOẢN & CẤP PHÁT QUYỀN
 def xac_thuc_dang_nhap(conn, username, password):
     user = repo.get_user_by_username(conn, (username or "").strip())
     if user is None or not check_password_hash(user["MatKhau"], password or ""):
@@ -33,7 +39,18 @@ def lay_danh_sach_nguoi_dung(conn):
     return repo.list_users(conn)
 
 
-def tao_tai_khoan(conn, ten_dang_nhap, mat_khau, ten_nv, vai_tro, co_quyen_chuyen_nguoc=False):
+def lay_danh_sach_nguoi_dung_kem_quyen(conn):
+    """Trả về danh sách người dùng kèm bản đồ quyền chi tiết đã giải mã để hiển thị ở ma trận phân quyền."""
+    rows = repo.list_users(conn)
+    out = []
+    for u in rows:
+        d = dict(u)
+        d["perms"] = resolve_user_perms(u)
+        out.append(d)
+    return out
+
+
+def tao_tai_khoan(conn, ten_dang_nhap, mat_khau, ten_nv, vai_tro, co_quyen_chuyen_nguoc=False, perms_override=None):
     u = (ten_dang_nhap or "").strip()
     pw = mat_khau or ""
     ten = (ten_nv or "").strip()
@@ -46,16 +63,20 @@ def tao_tai_khoan(conn, ten_dang_nhap, mat_khau, ten_nv, vai_tro, co_quyen_chuye
     if vai_tro not in VALID_ROLES:
         raise BusinessError("Vai trò phải là Quản lý, Nhân viên bán hàng hoặc Nhân viên kho.")
 
-    if vai_tro == "QuanLy":
-        quyen_cn = 1
-    elif vai_tro == "NhanVienBanHang":
-        quyen_cn = 1 if co_quyen_chuyen_nguoc else 0
-    else:
-        quyen_cn = 0
+    base = default_perms_for_role(vai_tro)
+    if isinstance(perms_override, dict):
+        for k in PERM_KEYS:
+            if k in perms_override:
+                base[k] = bool(perms_override[k])
+    if co_quyen_chuyen_nguoc:
+        base["revert_service"] = True
+
+    perms_json, clean_perms = serialize_user_perms(vai_tro, base)
+    quyen_cn = 1 if clean_perms.get("revert_service") else 0
 
     try:
         ma_nv = repo.next_code(conn, "NGUOIDUNG", "MaNV", "NV", width=3)
-        repo.insert_user(conn, ma_nv, ten, vai_tro, u, generate_password_hash(pw), quyen_cn)
+        repo.insert_user(conn, ma_nv, ten, vai_tro, u, generate_password_hash(pw), quyen_cn, quyen_chi_tiet=perms_json)
         conn.commit()
         return ma_nv
     except sqlite3.IntegrityError:
@@ -89,30 +110,82 @@ def cap_nhat_vai_tro_tai_khoan(conn, ma_nv, vai_tro_moi, current_ma_nv, actor_ma
         raise BusinessError("Hệ thống phải còn ít nhất một tài khoản Quản lý đang làm việc.")
     if u["VaiTro"] == vai_tro_moi:
         return u["TenNV"], False
-    co_quyen = 1 if vai_tro_moi == "QuanLy" else (int(u["CoQuyenChuyenNguoc"]) if vai_tro_moi == "NhanVienBanHang" else 0)
-    repo.update_user_role(conn, ma_nv, vai_tro_moi, co_quyen)
+    perms_json, clean = serialize_user_perms(vai_tro_moi, default_perms_for_role(vai_tro_moi))
+    co_quyen = 1 if clean.get("revert_service") else 0
+    repo.update_user_role(conn, ma_nv, vai_tro_moi, co_quyen, quyen_chi_tiet=perms_json)
     repo.insert_rule_log(
         conn, "Phân quyền tài khoản", ma_nv,
         ROLE_LABELS.get(u["VaiTro"], u["VaiTro"]),
         ROLE_LABELS.get(vai_tro_moi, vai_tro_moi),
         datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         actor_ma_nv,
-        f"Thay đổi vai trò nhân viên {u['TenNV']}",
+        f"Thay đổi vai trò nhân viên {u['TenNV']} và áp dụng bộ quyền mặc định mới",
     )
     conn.commit()
     return u["TenNV"], True
 
 
-def dao_quyen_chuyen_nguoc(conn, ma_nv):
+def cap_nhat_quyen_tai_khoan(conn, ma_nv, vai_tro_moi, perms_dict, current_ma_nv, actor_ma_nv):
+    """Cấp phát / thu hồi quyền chi tiết cho một tài khoản (khóa cứng 4 quyền lập phiếu với Quản lý)."""
+    u = repo.get_user_by_id(conn, ma_nv)
+    if u is None:
+        raise BusinessError("Không tìm thấy nhân viên cần cấp quyền.")
+    role_target = vai_tro_moi if vai_tro_moi in VALID_ROLES else u["VaiTro"]
+    if ma_nv == current_ma_nv and role_target != u["VaiTro"]:
+        raise BusinessError("Không thể tự thay đổi vai trò của tài khoản đang đăng nhập.")
+    if ma_nv == current_ma_nv and not bool((perms_dict or {}).get("manage_users", True)):
+        raise BusinessError("Không thể tự thu hồi quyền quản lý phân quyền của chính mình.")
+    if u["VaiTro"] == "QuanLy" and role_target != "QuanLy" and repo.count_active_managers(conn) <= 1:
+        raise BusinessError("Hệ thống phải còn ít nhất một tài khoản Quản lý đang làm việc.")
+
+    old_perms = resolve_user_perms(u)
+    perms_json, clean_perms = serialize_user_perms(role_target, perms_dict)
+    co_quyen = 1 if clean_perms.get("revert_service") else 0
+
+    changed_labels = []
+    if role_target != u["VaiTro"]:
+        changed_labels.append(f"Vai trò: {ROLE_LABELS.get(u['VaiTro'])} → {ROLE_LABELS.get(role_target)}")
+    for d in PERM_DEFS:
+        k = d["key"]
+        if bool(old_perms.get(k)) != bool(clean_perms.get(k)):
+            changed_labels.append(f"{'Cấp' if clean_perms[k] else 'Thu hồi'} [{d['label']}]")
+
+    if not changed_labels:
+        return u["TenNV"], False
+
+    repo.update_user_role(conn, ma_nv, role_target, co_quyen, quyen_chi_tiet=perms_json)
+    repo.insert_rule_log(
+        conn,
+        "Cấp phát quyền",
+        ma_nv,
+        f"{ROLE_LABELS.get(u['VaiTro'])} ({sum(1 for v in old_perms.values() if v)} quyền)",
+        f"{ROLE_LABELS.get(role_target)} ({sum(1 for v in clean_perms.values() if v)} quyền)",
+        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        actor_ma_nv,
+        "; ".join(changed_labels[:6]),
+    )
+    conn.commit()
+    return u["TenNV"], True
+
+
+def dao_quyen_chuyen_nguoc(conn, ma_nv, actor_ma_nv=None):
     u = repo.get_user_by_id(conn, ma_nv)
     if u is None:
         raise BusinessError("Không tìm thấy nhân viên.")
-    if u["VaiTro"] == "QuanLy":
-        raise BusinessError("Quản lý luôn mặc định có quyền chuyển ngược trạng thái dịch vụ.")
-    if u["VaiTro"] != "NhanVienBanHang":
-        raise BusinessError("Chỉ Nhân viên bán hàng mới tham gia nghiệp vụ cập nhật tình trạng dịch vụ.")
-    moi = 0 if u["CoQuyenChuyenNguoc"] else 1
-    repo.update_user_revert_perm(conn, ma_nv, moi)
+    perms = resolve_user_perms(u)
+    moi = 0 if perms.get("revert_service") else 1
+    perms["revert_service"] = bool(moi)
+    perms_json, _ = serialize_user_perms(u["VaiTro"], perms)
+    repo.update_user_revert_perm(conn, ma_nv, moi, quyen_chi_tiet=perms_json)
+    if actor_ma_nv:
+        repo.insert_rule_log(
+            conn, "Cấp phát quyền", ma_nv,
+            "Chuyển ngược DV: Bật" if not moi else "Chuyển ngược DV: Tắt",
+            "Chuyển ngược DV: Bật" if moi else "Chuyển ngược DV: Tắt",
+            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            actor_ma_nv,
+            f"{'Cấp' if moi else 'Thu hồi'} quyền chuyển ngược trạng thái dịch vụ cho {u['TenNV']}",
+        )
     conn.commit()
     return u["TenNV"], bool(moi)
 
@@ -156,7 +229,7 @@ def lay_tham_so(conn):
 
 
 def cap_nhat_quy_dinh_he_thong(conn, form_data, ma_nv):
-    """Cập nhật đầy đủ quy định hệ thống trong bảng THAMSO (chỉ Quản lý) và ghi nhật ký truy vết."""
+    """Cập nhật đầy đủ quy định hệ thống trong bảng THAMSO và ghi nhật ký truy vết."""
     cu = repo.get_tham_so(conn)
 
     pt = to_float(form_data.get("TiLeTraTruoc"))
@@ -220,7 +293,6 @@ def cap_nhat_quy_dinh_he_thong(conn, form_data, ma_nv):
 
 
 def cap_nhat_ti_le_tra_truoc(conn, phan_tram_pct, ma_nv, ghi_chu=None):
-    """Tương thích gọi nhanh cập nhật riêng tỷ lệ trả trước."""
     cu = repo.get_tham_so(conn)
     return cap_nhat_quy_dinh_he_thong(conn, {
         "TiLeTraTruoc": phan_tram_pct,

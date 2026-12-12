@@ -4,26 +4,42 @@
 <div class="page-header">
   <div>
     <h1>Danh sách Phiếu dịch vụ</h1>
-    <div class="page-subtitle">Tra cứu phiếu gia công, làm mới, sửa chữa theo mã phiếu, khách hàng, SĐT, ngày lập và tình trạng</div>
+    <div class="page-subtitle">Tra cứu phiếu gia công, làm mới, sửa chữa theo mã phiếu, khách hàng, SĐT, ngày lập, trạng thái duyệt &amp; tiến độ bàn giao</div>
   </div>
   <div class="header-actions-group">
     <a class="btn btn-outline" href="{{ url_for('admin.service_status_board') }}">{{ icon('clock', 'icon-sm') }} Tình trạng dịch vụ</a>
-    <a class="btn btn-primary" href="{{ url_for('admin.service_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu dịch vụ</a>
+    {% if has_perm('create_service') %}
+      <a class="btn btn-primary" href="{{ url_for('admin.service_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu dịch vụ</a>
+    {% endif %}
+    {% if has_perm('approve_vouchers') %}
+      <a class="btn btn-dark" href="{{ url_for('admin.approvals', loai='PDV') }}">{{ icon('shield', 'icon-sm') }} Duyệt phiếu DV</a>
+    {% endif %}
   </div>
 </div>
 
 <div class="card">
   <form method="get" class="filter-bar">
-    <div class="form-group" style="flex:1;min-width:210px;">
+    <div class="form-group" style="flex:1;min-width:200px;">
       <label>Mã phiếu / Khách hàng / SĐT</label>
       <input type="text" name="q" value="{{ q }}" placeholder="PDV2026..., Trần Thị Bình, 0912...">
     </div>
     <div class="form-group">
-      <label>Tình trạng phiếu</label>
+      <label>Trạng thái duyệt</label>
+      <select name="trang_thai">
+        <option value="">Tất cả</option>
+        <option value="Chờ duyệt" {{ 'selected' if trang_thai == 'Chờ duyệt' else '' }}>Chờ duyệt</option>
+        <option value="Đã duyệt" {{ 'selected' if trang_thai == 'Đã duyệt' else '' }}>Đã duyệt</option>
+        <option value="Từ chối" {{ 'selected' if trang_thai == 'Từ chối' else '' }}>Từ chối</option>
+        <option value="Đã hủy" {{ 'selected' if trang_thai == 'Đã hủy' else '' }}>Đã hủy</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Tiến độ bàn giao</label>
       <select name="tinh_trang">
         <option value="">Tất cả</option>
         <option value="Chưa hoàn thành" {{ 'selected' if tinh_trang == 'Chưa hoàn thành' else '' }}>Chưa hoàn thành</option>
         <option value="Hoàn thành" {{ 'selected' if tinh_trang == 'Hoàn thành' else '' }}>Hoàn thành</option>
+        <option value="Từ chối" {{ 'selected' if tinh_trang == 'Từ chối' else '' }}>Từ chối</option>
         <option value="Đã hủy" {{ 'selected' if tinh_trang == 'Đã hủy' else '' }}>Đã hủy</option>
       </select>
     </div>
@@ -47,28 +63,37 @@
           <th>Số phiếu</th>
           <th>Ngày lập</th>
           <th>Khách hàng</th>
-          <th>Số điện thoại</th>
           <th class="text-right">Tổng tiền</th>
-          <th class="text-right">Đã thực thu</th>
-          <th class="text-right">Còn phải thu</th>
-          <th>Tình trạng</th>
+          <th class="text-right">Trả trước</th>
+          <th class="text-right">Đã thu</th>
+          <th class="text-right">Còn lại</th>
+          <th>Trạng thái</th>
+          <th>Tiến độ</th>
           <th class="text-right">Thao tác</th>
         </tr>
       </thead>
       <tbody>
         {% for r in rows %}
-          {% set con_lai = (0 if r.TinhTrang == 'Đã hủy' else (r.TongTien - r.DaThu)) %}
+          {% set con_lai = (0 if r.TrangThai in ('Đã hủy','Từ chối') else (r.TongTien - r.DaThu)) %}
           <tr>
             <td>{{ loop.index }}</td>
             <td><span class="code-mono">{{ r.SoPhieuDV }}</span></td>
             <td>{{ r.NgayLap|date }}</td>
-            <td><strong>{{ r.TenKhachHang }}</strong></td>
-            <td><span class="code-mono" style="font-size:0.8rem;color:var(--text-secondary);">{{ r.SoDienThoai }}</span></td>
-            <td class="text-right" style="font-weight:600;">{{ r.TongTien|vnd }}</td>
-            <td class="text-right" style="color:var(--emerald);font-weight:600;">{{ r.DaThu|vnd }}</td>
+            <td>
+              <strong>{{ r.TenKhachHang }}</strong>
+              <span class="stock-meta-sub mono">{{ r.SoDienThoai }}</span>
+            </td>
+            <td class="text-right" style="font-weight:700;">{{ r.TongTien|vnd }}</td>
+            <td class="text-right">{{ r.TongTraTruoc|vnd }}</td>
+            <td class="text-right" style="color:var(--emerald);font-weight:700;">{{ r.DaThu|vnd }}</td>
             <td class="text-right" style="color:{{ 'var(--ruby)' if con_lai > 0 else 'var(--text-muted)' }};">{{ con_lai|vnd }}</td>
             <td>
-              <span class="badge {{ 'badge-success' if r.TinhTrang == 'Hoàn thành' else ('badge-danger' if r.TinhTrang == 'Đã hủy' else 'badge-warning') }}">
+              <span class="badge {{ 'badge-success' if r.TrangThai == 'Đã duyệt' else ('badge-warning' if r.TrangThai == 'Chờ duyệt' else 'badge-danger') }}">
+                {{ r.TrangThai }}
+              </span>
+            </td>
+            <td>
+              <span class="badge {{ 'badge-success' if r.TinhTrang == 'Hoàn thành' else ('badge-danger' if r.TinhTrang in ('Đã hủy','Từ chối') else 'badge-warning') }}">
                 {{ r.TinhTrang }}
               </span>
             </td>
@@ -77,14 +102,14 @@
             </td>
           </tr>
         {% else %}
-          <tr><td colspan="10" class="text-center">Không tìm thấy phiếu dịch vụ phù hợp tiêu chí tra cứu.</td></tr>
+          <tr><td colspan="11" class="text-center">Không tìm thấy phiếu dịch vụ phù hợp tiêu chí tra cứu.</td></tr>
         {% endfor %}
       </tbody>
       <tfoot>
         <tr>
-          <th colspan="5" class="text-right">Tổng giá trị phiếu hợp lệ ({{ rows|length }} phiếu):</th>
-          <th class="text-right" style="color:var(--gold);font-size:1.05rem;">{{ tong|vnd }}</th>
-          <th colspan="4"></th>
+          <th colspan="4" class="text-right">Tổng giá trị phiếu dịch vụ Đã duyệt ({{ rows|length }} phiếu):</th>
+          <th class="text-right" style="color:var(--gold-600);font-size:1.05rem;">{{ tong|vnd }}</th>
+          <th colspan="6"></th>
         </tr>
       </tfoot>
     </table>

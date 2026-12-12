@@ -1,6 +1,7 @@
 -- ============================================================================
 --  CƠ SỞ DỮ LIỆU: HỆ THỐNG QUẢN LÝ CỬA HÀNG VÀNG BẠC ĐÁ QUÝ SEVENTEEN JEWELLERS
 --  Đúng 21 bảng quan hệ chuẩn hóa (Kiến trúc 3 lớp – SE104 Nhóm 17)
+--  Tách bạch trách nhiệm: 4 trạng thái duyệt chứng từ & cấp phát quyền chi tiết
 -- ============================================================================
 PRAGMA foreign_keys = OFF;
 
@@ -83,7 +84,7 @@ CREATE TABLE DICHVU (
                  CHECK (TinhTrang IN ('Đang hoạt động', 'Ngừng hoạt động'))
 );
 
--- 6. NGUOIDUNG (Phân quyền 3 vai trò rõ ràng: QuanLy, NhanVienBanHang, NhanVienKho)
+-- 6. NGUOIDUNG (3 vai trò + QuyenChiTiet JSON cho phép Quản lý cấp phát quyền động)
 CREATE TABLE NGUOIDUNG (
     MaNV                TEXT PRIMARY KEY NOT NULL,
     TenNV               TEXT NOT NULL,
@@ -91,18 +92,22 @@ CREATE TABLE NGUOIDUNG (
     TenDangNhap         TEXT NOT NULL UNIQUE,
     MatKhau             TEXT NOT NULL,
     CoQuyenChuyenNguoc  INTEGER NOT NULL DEFAULT 0 CHECK (CoQuyenChuyenNguoc IN (0, 1)),
+    QuyenChiTiet        TEXT,
     TinhTrang           TEXT NOT NULL DEFAULT 'Đang làm việc'
                         CHECK (TinhTrang IN ('Đang làm việc', 'Đã nghỉ việc'))
 );
 
--- 7. PHIEUMUAHANG (hỗ trợ trạng thái Hoàn tất / Đã hủy & truy vết cập nhật)
+-- 7. PHIEUMUAHANG (quy trình duyệt 4 trạng thái: Chờ duyệt / Đã duyệt / Từ chối / Đã hủy)
 CREATE TABLE PHIEUMUAHANG (
     SoPhieuMua   TEXT PRIMARY KEY NOT NULL,
     NgayLap      TEXT NOT NULL,
     MaNCC        TEXT NOT NULL REFERENCES NHACUNGCAP(MaNCC),
     MaNV_Lap     TEXT NOT NULL REFERENCES NGUOIDUNG(MaNV),
-    TrangThai    TEXT NOT NULL DEFAULT 'Hoàn tất'
-                 CHECK (TrangThai IN ('Hoàn tất', 'Đã hủy')),
+    TrangThai    TEXT NOT NULL DEFAULT 'Chờ duyệt'
+                 CHECK (TrangThai IN ('Chờ duyệt', 'Đã duyệt', 'Từ chối', 'Đã hủy')),
+    MaNV_Duyet   TEXT REFERENCES NGUOIDUNG(MaNV),
+    NgayDuyet    TEXT,
+    LyDoTuChoi   TEXT,
     LyDoHuy      TEXT,
     NgayCapNhat  TEXT,
     GhiChu       TEXT
@@ -119,7 +124,7 @@ CREATE TABLE CT_PHIEUMUAHANG (
     UNIQUE (SoPhieuMua, SoDong)
 );
 
--- 9. PHIEUBANHANG (phân biệt rõ Chờ xử lý / Hoàn tất / Đã hủy; chỉ Hoàn tất mới tính doanh thu)
+-- 9. PHIEUBANHANG (chỉ 'Đã duyệt' mới cộng doanh thu; 'Chờ duyệt'/'Từ chối'/'Đã hủy' loại trừ)
 CREATE TABLE PHIEUBANHANG (
     SoPhieuBan           TEXT PRIMARY KEY NOT NULL,
     NgayLap              TEXT NOT NULL,
@@ -133,8 +138,11 @@ CREATE TABLE PHIEUBANHANG (
     DiaChi               TEXT,
     Nguon                TEXT NOT NULL DEFAULT 'Tại quầy'
                          CHECK (Nguon IN ('Tại quầy', 'Online')),
-    TrangThai            TEXT NOT NULL DEFAULT 'Hoàn tất'
-                         CHECK (TrangThai IN ('Chờ xử lý', 'Hoàn tất', 'Đã hủy')),
+    TrangThai            TEXT NOT NULL DEFAULT 'Chờ duyệt'
+                         CHECK (TrangThai IN ('Chờ duyệt', 'Đã duyệt', 'Từ chối', 'Đã hủy')),
+    MaNV_Duyet           TEXT REFERENCES NGUOIDUNG(MaNV),
+    NgayDuyet            TEXT,
+    LyDoTuChoi           TEXT,
     LyDoHuy              TEXT,
     NgayCapNhat          TEXT,
     GhiChu               TEXT
@@ -164,7 +172,7 @@ CREATE TABLE THAMSO (
     Email                    TEXT NOT NULL DEFAULT 'lienhe@seventeenjewellers.vn'
 );
 
--- 12. PHIEUDICHVU (hỗ trợ trạng thái Đang xử lý / Đã hủy; tiến độ Hoàn thành suy ra từ CT_PHIEUDICHVU)
+-- 12. PHIEUDICHVU (quy trình duyệt 4 trạng thái; chỉ 'Đã duyệt' mới cộng doanh thu dịch vụ)
 CREATE TABLE PHIEUDICHVU (
     SoPhieuDV           TEXT PRIMARY KEY NOT NULL,
     NgayLap             TEXT NOT NULL,
@@ -172,8 +180,11 @@ CREATE TABLE PHIEUDICHVU (
     SoDienThoai         TEXT NOT NULL,
     MaNV_Lap            TEXT NOT NULL REFERENCES NGUOIDUNG(MaNV),
     TiLeTraTruocApDung  REAL NOT NULL CHECK (TiLeTraTruocApDung >= 0 AND TiLeTraTruocApDung <= 1),
-    TrangThai           TEXT NOT NULL DEFAULT 'Đang xử lý'
-                        CHECK (TrangThai IN ('Đang xử lý', 'Đã hủy')),
+    TrangThai           TEXT NOT NULL DEFAULT 'Chờ duyệt'
+                        CHECK (TrangThai IN ('Chờ duyệt', 'Đã duyệt', 'Từ chối', 'Đã hủy')),
+    MaNV_Duyet          TEXT REFERENCES NGUOIDUNG(MaNV),
+    NgayDuyet           TEXT,
+    LyDoTuChoi          TEXT,
     LyDoHuy             TEXT,
     NgayCapNhat         TEXT
 );
@@ -219,15 +230,16 @@ CREATE TABLE LICHSUTINHTRANG (
     CHECK (TinhTrangCu <> TinhTrangMoi)
 );
 
--- 16. PHIEUKIEMKE
+-- 16. PHIEUKIEMKE (quy trình duyệt: Chờ duyệt / Đã duyệt / Từ chối)
 CREATE TABLE PHIEUKIEMKE (
     SoPhieuKK         TEXT PRIMARY KEY NOT NULL,
     NgayKiemKe        TEXT NOT NULL,
     MaNV_KiemKe       TEXT NOT NULL REFERENCES NGUOIDUNG(MaNV),
-    TrangThaiXacNhan  TEXT NOT NULL DEFAULT 'Chờ xác nhận'
-                      CHECK (TrangThaiXacNhan IN ('Chờ xác nhận', 'Đã xác nhận')),
+    TrangThaiXacNhan  TEXT NOT NULL DEFAULT 'Chờ duyệt'
+                      CHECK (TrangThaiXacNhan IN ('Chờ duyệt', 'Đã duyệt', 'Từ chối')),
     MaNV_XacNhan      TEXT REFERENCES NGUOIDUNG(MaNV),
     NgayXacNhan       TEXT,
+    LyDoTuChoi        TEXT,
     GhiChu            TEXT
 );
 
@@ -304,6 +316,6 @@ CREATE INDEX idx_pdv_ngay ON PHIEUDICHVU(NgayLap, TrangThai);
 CREATE INDEX idx_pdv_sdt ON PHIEUDICHVU(SoDienThoai);
 CREATE INDEX idx_ctpdv_phieu_tt ON CT_PHIEUDICHVU(SoPhieuDV, TinhTrang);
 CREATE INDEX idx_ttdv_ngay ON THUTIENDICHVU(NgayThu);
-CREATE INDEX idx_kk_ngay ON PHIEUKIEMKE(NgayKiemKe);
+CREATE INDEX idx_kk_ngay ON PHIEUKIEMKE(NgayKiemKe, TrangThaiXacNhan);
 
 PRAGMA foreign_keys = ON;

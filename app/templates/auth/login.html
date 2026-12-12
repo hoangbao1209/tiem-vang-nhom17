@@ -3,64 +3,67 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Đăng nhập – {{ store.TenCuaHang }}</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpolygon points='13,2 31,2 42,13 42,31 31,42 13,42 2,31 2,13' stroke='%238a5e10' stroke-width='2.4' fill='%23faf8f3'/%3E%3Ctext x='22' y='28' text-anchor='middle' font-family='Georgia,serif' font-size='18' font-weight='700' fill='%231c1917'%3E17%3C/text%3E%3C/svg%3E">
+  <meta name="theme-color" content="#11151f">
+  <title>Đăng nhập — {{ store.TenCuaHang }}</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='10' fill='%2311151f' stroke='%23d8b56a' stroke-width='2.5'/%3E%3Ctext x='22' y='29' text-anchor='middle' font-family='Georgia,serif' font-size='20' font-weight='700' fill='%23d8b56a'%3E17%3C/text%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-  <div class="auth-page">
-    <section class="auth-showcase">
-      <div class="auth-brand-row">
-        <div class="atelier-mark atelier-mark-lg" aria-hidden="true">
-          <svg viewBox="0 0 44 44" fill="none">
-            <polygon points="13,2 31,2 42,13 42,31 31,42 13,42 2,31 2,13" stroke="currentColor" stroke-width="1.5" fill="#faf8f3"/>
-            <polygon points="15,6 29,6 38,15 38,29 29,38 15,38 6,29 6,15" stroke="currentColor" stroke-width="0.75" opacity="0.45"/>
-          </svg>
-          <span>17</span>
-        </div>
-        <div>
-          <div class="auth-brand-title">{{ store.TenCuaHang }}</div>
-          <div class="auth-brand-sub">Hệ thống quản lý kinh doanh vàng bạc đá quý</div>
-        </div>
-      </div>
-
-      <div class="auth-showcase-body">
-        <h1>Quản lý quầy bán hàng, dịch vụ và kho kim hoàn trên một hệ thống thống nhất</h1>
-        <p>
-          Phân quyền theo đúng nghiệp vụ Quản lý, Nhân viên bán hàng và Nhân viên kho.
-          Kiểm soát tồn kho theo từng đơn vị tính, đối chiếu kiểm kê theo mốc ngày và khóa sổ kế toán minh bạch.
-        </p>
-        <div class="auth-photo-frame">
-          <img src="{{ url_for('static', filename='img/products/hero-showcase.jpg') }}" alt="Bộ trang sức SevenTeen Jewellers">
-        </div>
-      </div>
-
-      <div class="auth-showcase-foot">
-        <span>{{ store.DiaChi }}</span>
-        <span class="code-mono">{{ store.SoDienThoai }}</span>
-      </div>
-    </section>
-
-    <section class="auth-form-panel">
-      <div class="auth-form-wrap">
-        <div class="auth-brand-row" style="margin-bottom:28px;">
-          <div class="atelier-mark" aria-hidden="true">
-            <svg viewBox="0 0 44 44" fill="none">
-              <polygon points="13,2 31,2 42,13 42,31 31,42 13,42 2,31 2,13" stroke="currentColor" stroke-width="1.6" fill="#ffffff"/>
-            </svg>
-            <span>17</span>
-          </div>
+  <div class="login-screen">
+    <div class="login-shell">
+      <section class="login-showcase">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <div class="brand-seal">17</div>
           <div>
-            <div style="font-family:var(--font-serif);font-size:1.25rem;font-weight:600;line-height:1.1;">{{ store.TenCuaHang }}</div>
-            <div style="font-size:0.75rem;color:var(--text-muted);">Cổng đăng nhập nội bộ</div>
+            <div style="font-family:var(--font-serif);font-size:1.45rem;font-weight:700;color:#fffdf8;line-height:1.1;">{{ store.TenCuaHang }}</div>
+            <div style="font-size:0.68rem;letter-spacing:0.15em;color:var(--gold-300);text-transform:uppercase;font-weight:600;">Hệ thống Quản trị Nội bộ — Nhóm 17</div>
           </div>
         </div>
 
-        <h2>Đăng nhập hệ thống</h2>
-        <p class="auth-card-sub">Sử dụng tài khoản nhân sự được cấp để mở phân hệ làm việc tương ứng</p>
+        <div>
+          <span class="badge badge-dark" style="border:1px solid rgba(216,181,106,0.45);margin-bottom:8px;">Tách bạch trách nhiệm • 3 vai trò</span>
+          <h1>Quản lý <em>Vàng Bạc Đá Quý</em> minh bạch &amp; chuẩn mực</h1>
+          <p>
+            Nhân viên bán hàng lập phiếu bán &amp; dịch vụ; Nhân viên kho lập phiếu mua &amp; kiểm kê;
+            Quản lý phê duyệt chứng từ và cấp phát quyền — đảm bảo truy vết trách nhiệm rõ ràng.
+          </p>
+        </div>
+
+        <div class="login-3d-stage">
+          <div class="login-3d-card">
+            <div class="diamond-3d-scene" aria-hidden="true">
+              <div class="diamond-3d-spin">
+                <div class="diamond-3d-facet"></div>
+                <div class="diamond-3d-facet"></div>
+                <div class="diamond-3d-facet"></div>
+              </div>
+            </div>
+            <div class="login-3d-frame">
+              <div class="glare-layer"></div>
+              <img src="{{ url_for('static', filename='img/products/hero-showcase.jpg') }}" alt="Bộ trang sức kim hoàn SevenTeen Jewellers">
+              <div class="login-3d-caption">
+                <div style="font-size:0.7rem;letter-spacing:0.12em;color:var(--gold-200);text-transform:uppercase;font-weight:700;">SevenTeen Atelier • 21 bảng chuẩn hóa</div>
+                <div style="font-family:var(--font-serif);font-size:1.25rem;color:#fff;font-weight:600;">Phê duyệt 4 trạng thái &amp; Đối chiếu tồn theo mốc ngày</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:0.77rem;color:#aeb9cc;border-top:1px solid rgba(255,255,255,0.12);padding-top:12px;">
+          <span>{{ store.DiaChi }}</span>
+          <span class="mono" style="color:var(--gold-200);">{{ store.SoDienThoai }}</span>
+        </div>
+      </section>
+
+      <section class="login-form-side">
+        <div style="margin-bottom:18px;">
+          <span style="font-size:0.72rem;letter-spacing:0.14em;text-transform:uppercase;color:var(--gold-600);font-weight:700;">Cổng đăng nhập nhân sự</span>
+          <h2 style="font-size:2rem;color:var(--obsidian);margin-top:4px;">Đăng nhập hệ thống</h2>
+          <p class="muted" style="margin:4px 0 0;">Giao diện &amp; quyền thao tác tự động mở đúng theo vai trò được cấp phát.</p>
+        </div>
 
         {% with messages = get_flashed_messages(with_categories=true) %}
           {% if messages %}
@@ -84,32 +87,39 @@
             <label for="login-password">Mật khẩu <span class="req">*</span></label>
             <input type="password" id="login-password" name="MatKhau" required autocomplete="current-password" placeholder="Nhập mật khẩu">
           </div>
-          <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px;min-height:42px;">Đăng nhập</button>
+          <button type="submit" class="btn btn-primary" style="width:100%;margin-top:6px;padding:11px 16px;">Đăng nhập hệ thống</button>
         </form>
 
-        <div class="role-demo-list">
-          <div class="role-demo-title">Chọn nhanh tài khoản mẫu theo vai trò</div>
-          <button type="button" class="role-demo-item" onclick="fillDemoLogin('admin','admin123')">
-            <span><strong>Quản lý</strong> — Toàn quyền điều hành &amp; quy định</span>
-            <code>admin / admin123</code>
-          </button>
-          <button type="button" class="role-demo-item" onclick="fillDemoLogin('nhanvien','nhanvien123')">
-            <span><strong>Nhân viên bán hàng</strong> — Quầy bán, dịch vụ, khách</span>
-            <code>nhanvien / nhanvien123</code>
-          </button>
-          <button type="button" class="role-demo-item" onclick="fillDemoLogin('kho','kho123')">
-            <span><strong>Nhân viên kho</strong> — Nhập kho, kiểm kê, tồn kho</span>
-            <code>kho / kho123</code>
-          </button>
+        <div style="margin-top:22px;padding-top:16px;border-top:1px solid var(--border);">
+          <div style="font-size:0.74rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--slate-500);">
+            Đăng nhập nhanh theo 3 vai trò kiểm thử
+          </div>
+          <div class="demo-role-grid">
+            <button type="button" class="demo-role-btn" onclick="quickLogin('admin','admin123')">
+              <strong>Quản lý</strong>
+              <small>Xem, Duyệt &amp; Cấp quyền</small>
+              <small class="mono" style="color:var(--gold-600);font-weight:700;">admin</small>
+            </button>
+            <button type="button" class="demo-role-btn" onclick="quickLogin('nhanvien','nhanvien123')">
+              <strong>NV Bán hàng</strong>
+              <small>Lập Bán, DV &amp; Tra cứu</small>
+              <small class="mono" style="color:var(--gold-600);font-weight:700;">nhanvien</small>
+            </button>
+            <button type="button" class="demo-role-btn" onclick="quickLogin('kho','kho123')">
+              <strong>NV Kho</strong>
+              <small>Lập Mua, Kiểm kê &amp; Tra</small>
+              <small class="mono" style="color:var(--gold-600);font-weight:700;">kho</small>
+            </button>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   </div>
   <script>
-    function fillDemoLogin(u, p) {
+    function quickLogin(u, p) {
       document.getElementById("login-username").value = u;
       document.getElementById("login-password").value = p;
-      document.getElementById("login-username").focus();
+      document.getElementById("login-form").submit();
     }
   </script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>

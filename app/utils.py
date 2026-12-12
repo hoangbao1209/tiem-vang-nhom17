@@ -262,6 +262,7 @@ def register_template_helpers(app):
     @app.context_processor
     def inject_globals():
         from .db import get_db
+        from .permissions import PERM_DEFS
         from . import repositories as repo
 
         db = get_db()
@@ -274,10 +275,17 @@ def register_template_helpers(app):
             base_store["Email"] = tham_so["Email"] or base_store["Email"]
             base_store["NguongCanhBaoTon"] = int(tham_so["NguongCanhBaoTon"])
         g.tham_so = tham_so
+        pending_approvals = repo.count_pending_approvals(db) if g.user is not None else {
+            "ban": 0, "mua": 0, "dv": 0, "kk": 0, "tong": 0
+        }
         return {
             "store": base_store,
             "tham_so": tham_so,
             "today": date.today().isoformat(),
             "ti_le_tra_truoc_pct": format_pct_num(tham_so["TiLeTraTruoc"]),
             "role_labels": ROLE_LABELS,
+            "pending_approvals": pending_approvals,
+            "perm_defs": PERM_DEFS,
+            "user_perms": getattr(g, "user_perms", {}),
+            "is_manager_user": bool(g.user is not None and g.user["VaiTro"] == "QuanLy"),
         }

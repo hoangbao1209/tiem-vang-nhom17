@@ -1,0 +1,166 @@
+{% extends "admin/base_admin.html" %}
+{% from "admin/_icons.html" import icon %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Cấp phát quyền &amp; Tài khoản nhân viên</h1>
+    <div class="page-subtitle">
+      Quản lý cấp phát hoặc thu hồi từng quyền nghiệp vụ chi tiết cho nhân sự.
+      4 quyền lập chứng từ luôn bị khóa cứng đối với vai trò Quản lý để bảo đảm tách bạch trách nhiệm.
+    </div>
+  </div>
+  {% if has_perm('manage_settings') %}
+    <a class="btn btn-outline" href="{{ url_for('admin.settings_admin') }}">{{ icon('settings', 'icon-sm') }} Quy định hệ thống &amp; Sao lưu</a>
+  {% endif %}
+</div>
+
+<div class="notice">
+  {{ icon('shield') }}
+  <div>
+    <strong>Nguyên tắc tách bạch trách nhiệm &amp; Tra cứu:</strong>
+    Mọi nhân sự (Quản lý, NV Bán hàng, NV Kho) đều có quyền <strong>Tra cứu</strong> tồn kho, khách hàng, 4 loại chứng từ và danh mục.
+    Tài khoản vai trò <strong>Quản lý</strong> bị khóa cứng 4 quyền lập/sửa/hủy phiếu để không can thiệp chứng từ gốc khi xảy ra sai phạm.
+  </div>
+</div>
+
+<div class="card">
+  <h3 class="card-title"><span class="card-title-left">{{ icon('plus') }} Tạo tài khoản nhân viên mới</span></h3>
+  <form method="post" class="inline-add-grid">
+    <input type="hidden" name="action" value="add_user">
+    <div class="form-group" style="margin:0;">
+      <label>Tên đăng nhập <span class="req">*</span></label>
+      <input type="text" name="TenDangNhap" required minlength="3" placeholder="vd: nv_banhang2">
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label>Mật khẩu (≥ 6 ký tự) <span class="req">*</span></label>
+      <input type="password" name="MatKhau" required minlength="6" placeholder="••••••">
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label>Họ tên nhân viên <span class="req">*</span></label>
+      <input type="text" name="TenNV" required placeholder="Nguyễn Thị Mai">
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label>Vai trò mặc định <span class="req">*</span></label>
+      <select name="VaiTro" required>
+        <option value="NhanVienBanHang">Nhân viên bán hàng</option>
+        <option value="NhanVienKho">Nhân viên kho</option>
+        <option value="QuanLy">Quản lý</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary">{{ icon('plus', 'icon-sm') }} Tạo tài khoản</button>
+  </form>
+</div>
+
+{% for u in users %}
+  <div class="card">
+    <div class="card-title" style="margin-bottom:12px;">
+      <span class="card-title-left">
+        <span class="studio-avatar" style="width:32px;height:32px;font-size:0.78rem;">{{ u.TenNV[:1]|upper }}</span>
+        <span>
+          {{ u.TenNV }}
+          <span class="code-mono" style="color:var(--gold-600);margin-left:6px;">{{ u.MaNV }}</span>
+          <span class="muted" style="font-family:var(--font-sans);font-weight:500;margin-left:4px;">(@{{ u.TenDangNhap }})</span>
+        </span>
+      </span>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-family:var(--font-sans);">
+        <span class="badge badge-dark">{{ u.VaiTro|role }}</span>
+        <span class="badge {{ 'badge-success' if u.TinhTrang == 'Đang làm việc' else 'badge-danger' }}">{{ u.TinhTrang }}</span>
+        {% if u.MaNV != g.user.MaNV %}
+          <form method="post" style="display:inline;">
+            <input type="hidden" name="action" value="toggle_user_status">
+            <input type="hidden" name="MaNV" value="{{ u.MaNV }}">
+            <button type="submit" class="btn btn-outline btn-sm">
+              {{ 'Khóa TK' if u.TinhTrang == 'Đang làm việc' else 'Mở lại TK' }}
+            </button>
+          </form>
+          <form method="post" style="display:inline;" onsubmit="return confirm('Xóa vĩnh viễn tài khoản {{ u.MaNV }}?');">
+            <input type="hidden" name="action" value="delete_user">
+            <input type="hidden" name="MaNV" value="{{ u.MaNV }}">
+            <button type="submit" class="btn btn-danger btn-sm"
+                    {{ 'disabled title="Tài khoản đã phát sinh chứng từ/nhật ký, chỉ chuyển Đã nghỉ việc"' if u.DaPhatSinh else '' }}>
+              Xóa
+            </button>
+          </form>
+        {% else %}
+          <span class="badge badge-gold">Đang đăng nhập</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <form method="post">
+      <input type="hidden" name="action" value="save_perms">
+      <input type="hidden" name="MaNV" value="{{ u.MaNV }}">
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <label style="font-size:0.8rem;font-weight:700;color:var(--slate-700);">Vai trò gốc:</label>
+          {% if u.MaNV == g.user.MaNV %}
+            <input type="hidden" name="VaiTro" value="{{ u.VaiTro }}">
+            <span class="badge badge-gold">{{ u.VaiTro|role }}</span>
+          {% else %}
+            <select name="VaiTro" style="width:auto;min-width:190px;">
+              <option value="QuanLy" {{ 'selected' if u.VaiTro == 'QuanLy' else '' }}>Quản lý</option>
+              <option value="NhanVienBanHang" {{ 'selected' if u.VaiTro == 'NhanVienBanHang' else '' }}>Nhân viên bán hàng</option>
+              <option value="NhanVienKho" {{ 'selected' if u.VaiTro == 'NhanVienKho' else '' }}>Nhân viên kho</option>
+            </select>
+          {% endif %}
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">{{ icon('check', 'icon-sm') }} Lưu phân quyền cho {{ u.MaNV }}</button>
+      </div>
+
+      <div class="perm-grid">
+        {% for pd in perm_defs %}
+          {% set locked_mgr = (u.VaiTro == 'QuanLy' and pd.locked_off_for_manager) %}
+          {% set checked = (false if locked_mgr else u.perms.get(pd.key, false)) %}
+          <label class="perm-item {{ 'is-locked-off' if locked_mgr else '' }}">
+            <input type="checkbox" name="perm_{{ pd.key }}" value="1"
+                   {{ 'checked' if checked else '' }}
+                   {{ 'disabled' if locked_mgr else '' }}>
+            <div>
+              <div style="font-weight:600;color:{{ 'var(--slate-500)' if locked_mgr else 'var(--obsidian)' }};">{{ pd.label }}</div>
+              <div class="stock-meta-sub">
+                Nhóm: {{ pd.group }}
+                {% if locked_mgr %} • <strong style="color:var(--ruby);">Khóa cứng đối với Quản lý</strong>{% endif %}
+              </div>
+            </div>
+          </label>
+        {% endfor %}
+      </div>
+    </form>
+  </div>
+{% endfor %}
+
+<div class="card">
+  <h3 class="card-title"><span class="card-title-left">{{ icon('history') }} Nhật ký cấp phát quyền &amp; phê duyệt gần đây</span></h3>
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Thời điểm</th>
+          <th>Phân loại</th>
+          <th>Đối tượng</th>
+          <th>Giá trị cũ</th>
+          <th>Giá trị mới</th>
+          <th>Người thực hiện</th>
+          <th>Chi tiết</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs %}
+          <tr>
+            <td>{{ log.ThoiDiemCapNhat|date }}</td>
+            <td><span class="badge badge-gold">{{ log.LoaiQuyDinh }}</span></td>
+            <td class="code-mono">{{ log.MaDoiTuong }}</td>
+            <td class="muted">{{ log.GiaTriCu or '—' }}</td>
+            <td style="font-weight:600;">{{ log.GiaTriMoi }}</td>
+            <td>{{ log.NguoiCapNhat or log.MaNV_CapNhat }}</td>
+            <td>{{ log.GhiChu or '—' }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7" class="text-center">Chưa có nhật ký thay đổi.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

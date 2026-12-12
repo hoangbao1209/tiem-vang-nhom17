@@ -13,14 +13,14 @@
 
 <div class="ledger-strip">
   <div class="ledger-metric">
-    <div class="kpi-label">Phiếu bán hàng hoàn tất</div>
+    <div class="kpi-label">Phiếu bán hàng đã duyệt</div>
     <div class="kpi-value">{{ so_don_hoan_tat }} phiếu</div>
     <div class="kpi-hint">Tổng {{ sales|length }} chứng từ bán hàng</div>
   </div>
   <div class="ledger-metric">
     <div class="kpi-label">Tổng giá trị đã mua</div>
     <div class="kpi-value accent-gold">{{ tong_mua|vnd }}</div>
-    <div class="kpi-hint">Không tính phiếu đã hủy hoặc chưa hoàn tất</div>
+    <div class="kpi-hint">Chỉ cộng phiếu đã được Quản lý duyệt</div>
   </div>
   <div class="ledger-metric">
     <div class="kpi-label">Phiếu dịch vụ đã lập</div>
@@ -30,7 +30,7 @@
   <div class="ledger-metric">
     <div class="kpi-label">Tổng thực thu dịch vụ</div>
     <div class="kpi-value accent-emerald">{{ tong_dv_thu|vnd }}</div>
-    <div class="kpi-hint">Từ các phiếu thu dịch vụ hợp lệ</div>
+    <div class="kpi-hint">Từ các phiếu dịch vụ đã duyệt</div>
   </div>
 </div>
 
@@ -63,7 +63,7 @@
             <td>{{ s.NguoiLap or '—' }}</td>
             <td class="text-center">{{ s.SoMatHang }}</td>
             <td>
-              <span class="badge {{ 'badge-success' if s.TrangThai == 'Hoàn tất' else ('badge-danger' if s.TrangThai == 'Đã hủy' else 'badge-warning') }}">
+              <span class="badge {{ 'badge-success' if s.TrangThai == 'Đã duyệt' else ('badge-warning' if s.TrangThai == 'Chờ duyệt' else 'badge-danger') }}">
                 {{ s.TrangThai }}
               </span>
             </td>

@@ -4,11 +4,13 @@
 <div class="page-header">
   <div>
     <h1>Tình trạng Phiếu dịch vụ</h1>
-    <div class="page-subtitle">Cập nhật bàn giao từng hạng mục dịch vụ (Chưa giao / Đã giao)</div>
+    <div class="page-subtitle">Theo dõi và bàn giao từng hạng mục dịch vụ (Chưa giao / Đã giao)</div>
   </div>
   <div class="header-actions-group">
     <a class="btn btn-outline" href="{{ url_for('admin.services_vouchers') }}">Danh sách phiếu dịch vụ</a>
-    <a class="btn btn-primary" href="{{ url_for('admin.service_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu dịch vụ</a>
+    {% if has_perm('create_service') %}
+      <a class="btn btn-primary" href="{{ url_for('admin.service_create') }}">{{ icon('plus', 'icon-sm') }} Lập phiếu dịch vụ</a>
+    {% endif %}
   </div>
 </div>
 
@@ -48,24 +50,24 @@
           <tr>
             <td>{{ loop.index }}</td>
             <td>
-              <a href="{{ url_for('admin.service_detail', so_phieu=r.SoPhieuDV) }}" style="font-weight:600;color:var(--gold);">{{ r.SoPhieuDV }}</a>
-              <div class="stock-meta-sub">{{ r.NgayLap|date }}</div>
+              <a href="{{ url_for('admin.service_detail', so_phieu=r.SoPhieuDV) }}" class="code-mono" style="color:var(--gold-600);">{{ r.SoPhieuDV }}</a>
+              <span class="stock-meta-sub">{{ r.NgayLap|date }} • {{ r.TrangThaiPhieu }}</span>
             </td>
-            <td><strong>{{ r.TenKhachHang }}</strong><div class="stock-meta-sub">{{ r.SoDienThoai }}</div></td>
+            <td><strong>{{ r.TenKhachHang }}</strong><span class="stock-meta-sub mono">{{ r.SoDienThoai }}</span></td>
             <td><strong>{{ r.TenDichVu }}</strong> (SL: {{ r.SoLuong }})</td>
             <td>{{ r.NgayGiaoDuKien|date }}</td>
             <td class="text-center">
               <span class="badge {{ 'badge-success' if r.TinhTrang == 'Đã giao' else 'badge-warning' }}">{{ r.TinhTrang }}</span>
-              {% if r.GhiChu %}<div class="stock-meta-sub">{{ r.GhiChu }}</div>{% endif %}
+              {% if r.GhiChu %}<span class="stock-meta-sub">{{ r.GhiChu }}</span>{% endif %}
             </td>
             <td>
-              {% if r.TinhTrang == 'Chưa giao' %}
+              {% if r.TinhTrang == 'Chưa giao' and can_deliver %}
                 <form action="{{ url_for('admin.service_deliver_line', ma_chi_tiet=r.MaChiTiet) }}" method="post" style="display:flex;gap:8px;align-items:center;">
                   <input type="hidden" name="TinhTrangMoi" value="Đã giao">
                   <input type="text" name="GhiChu" value="{{ r.GhiChu or '' }}" placeholder="Ghi chú bàn giao" style="min-width:155px;">
                   <button type="submit" class="btn btn-primary btn-sm">Bàn giao</button>
                 </form>
-              {% elif can_revert %}
+              {% elif r.TinhTrang == 'Đã giao' and can_revert %}
                 <details>
                   <summary style="cursor:pointer;font-size:0.82rem;color:var(--ruby);font-weight:600;">Chuyển ngược về Chưa giao</summary>
                   <form action="{{ url_for('admin.service_deliver_line', ma_chi_tiet=r.MaChiTiet) }}" method="post" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
@@ -76,7 +78,7 @@
                   </form>
                 </details>
               {% else %}
-                <span style="font-size:0.82rem;color:var(--text-muted);">Đã bàn giao</span>
+                <span class="muted">{{ 'Đang gia công (chỉ NV bán hàng bàn giao)' if r.TinhTrang == 'Chưa giao' else 'Đã bàn giao' }}</span>
               {% endif %}
             </td>
           </tr>

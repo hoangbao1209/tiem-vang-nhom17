@@ -18,10 +18,12 @@ def _thang_truoc(thang, nam):
 
 
 # ------------------------------------------------------------------ TỔNG QUAN THEO VAI TRÒ & KHÁCH HÀNG
-def lay_du_lieu_tong_quan(conn, min_ton=2, vai_tro="QuanLy"):
+def lay_du_lieu_tong_quan(conn, min_ton=2, vai_tro="QuanLy", can_view_reports=None, can_approve=None):
     today = date.today()
     ym = f"{today.year:04d}-{today.month:02d}"
     stats = repo.query_dashboard_stats(conn, ym)
+    show_reports = (vai_tro == "QuanLy") if can_view_reports is None else bool(can_view_reports)
+    show_approvals = (vai_tro == "QuanLy") if can_approve is None else bool(can_approve)
 
     low_stock = repo.list_products(
         conn, tinh_trang="Đang kinh doanh", stock_filter="sap_het",
@@ -40,6 +42,7 @@ def lay_du_lieu_tong_quan(conn, min_ton=2, vai_tro="QuanLy"):
         "min_ton": min_ton,
         "gold_rates": repo.query_gold_reference_prices(conn),
         "low_stock": list(out_of_stock) + list(low_stock),
+        "pending_queue": repo.list_approval_queue(conn, trang_thai="Chờ duyệt")[:6] if show_approvals else [],
         "recent_sales": [],
         "recent_services": [],
         "recent_purchases": [],
@@ -56,7 +59,7 @@ def lay_du_lieu_tong_quan(conn, min_ton=2, vai_tro="QuanLy"):
         data["recent_purchases"] = repo.list_purchases(conn, limit=6)
         data["recent_stocktakes"] = repo.list_stocktakes(conn, limit=5)
 
-    if vai_tro == "QuanLy":
+    if show_reports:
         monthly_series = []
         for offset in range(5, -1, -1):
             m = today.month - offset
@@ -69,7 +72,6 @@ def lay_du_lieu_tong_quan(conn, min_ton=2, vai_tro="QuanLy"):
             dv = sum(r["DoanhThu"] for r in repo.query_live_service_revenue_by_day(conn, s, e))
             monthly_series.append({"label": f"T{m}/{str(y)[-2:]}", "ban": ban, "dv": dv, "tong": ban + dv})
         max_rev = max((x["tong"] for x in monthly_series), default=0) or 1
-        # Làm tròn trục Y đẹp (bội số 10 triệu nếu >= 10tr, hoặc 1 triệu)
         if max_rev >= 10_000_000:
             step = 10_000_000
             chart_max = ((int(max_rev) // step) + 1) * step
@@ -94,8 +96,8 @@ def lay_danh_sach_khach_hang(conn, q=""):
 
 def lay_lich_su_khach_hang(conn, ten_kh="", sdt=""):
     sales, services = repo.query_customer_history(conn, ten_kh=ten_kh, sdt=sdt)
-    tong_mua = sum(r["TongTien"] for r in sales if r["TrangThai"] == "Hoàn tất")
-    tong_dv_thu = sum(r["DaThu"] for r in services if r["TinhTrang"] != "Đã hủy")
+    tong_mua = sum(r["TongTien"] for r in sales if r["TrangThai"] == "Đã duyệt")
+    tong_dv_thu = sum(r["DaThu"] for r in services if r["TrangThai"] == "Đã duyệt")
     ten_hien_thi = (ten_kh or "").strip()
     if not ten_hien_thi:
         if sales:
@@ -111,7 +113,7 @@ def lay_lich_su_khach_hang(conn, ten_kh="", sdt=""):
         "services": services,
         "tong_mua": tong_mua,
         "tong_dv_thu": tong_dv_thu,
-        "so_don_hoan_tat": sum(1 for r in sales if r["TrangThai"] == "Hoàn tất"),
+        "so_don_hoan_tat": sum(1 for r in sales if r["TrangThai"] == "Đã duyệt"),
         "so_phieu_dv": len(services),
     }
 

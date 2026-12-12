@@ -1,11 +1,21 @@
-"""Dữ liệu mẫu chuẩn hóa cho hệ thống quản lý cửa hàng SevenTeen Jewellers (21 bảng)."""
+"""Dữ liệu mẫu chuẩn hóa cho hệ thống quản lý cửa hàng SevenTeen Jewellers (21 bảng).
+Tuân thủ nghiêm tách bạch trách nhiệm:
+  - Toàn bộ Phiếu mua hàng & Kiểm kê do NV Kho (NV003) lập.
+  - Toàn bộ Phiếu bán hàng & Phiếu dịch vụ do NV Bán hàng (NV002) lập.
+  - Quản lý (NV001) chỉ phê duyệt chứng từ, không bao giờ đứng tên lập phiếu.
+  - Để sẵn 4 chứng từ ở trạng thái 'Chờ duyệt' (1 PB, 1 PM, 1 PDV, 1 KK) để kiểm thử quy trình duyệt ngay.
+"""
 from datetime import date, timedelta
 
 from werkzeug.security import generate_password_hash
 
-from .services.inventory import lay_ton_kho_tai_ngay, tao_phieu_kiem_ke, xac_nhan_kiem_ke
+from .permissions import default_perms_for_role, serialize_user_perms
+from .services.inventory import duyet_phieu_kiem_ke, lay_ton_kho_tai_ngay, tao_phieu_kiem_ke
 from .services.vouchers import (
     cap_nhat_tinh_trang_dich_vu,
+    duyet_phieu_ban,
+    duyet_phieu_dich_vu,
+    duyet_phieu_mua,
     tao_phieu_ban,
     tao_phieu_dich_vu,
     tao_phieu_mua,
@@ -31,14 +41,17 @@ def seed_data(conn):
         "'123 Lê Lợi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh', '0909171717', 'lienhe@seventeenjewellers.vn')"
     )
 
-    # 2. NGUOIDUNG (3 vai trò rõ ràng: QuanLy, NhanVienBanHang, NhanVienKho)
+    # 2. NGUOIDUNG (3 vai trò rõ ràng + QuyenChiTiet JSON tách bạch trách nhiệm)
+    p_ql, _ = serialize_user_perms("QuanLy", default_perms_for_role("QuanLy"))
+    p_bh, _ = serialize_user_perms("NhanVienBanHang", default_perms_for_role("NhanVienBanHang"))
+    p_kho, _ = serialize_user_perms("NhanVienKho", default_perms_for_role("NhanVienKho"))
     conn.executemany(
-        "INSERT INTO NGUOIDUNG(MaNV, TenNV, VaiTro, TenDangNhap, MatKhau, CoQuyenChuyenNguoc, TinhTrang) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO NGUOIDUNG(MaNV, TenNV, VaiTro, TenDangNhap, MatKhau, CoQuyenChuyenNguoc, QuyenChiTiet, TinhTrang) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         [
-            ("NV001", "Nguyễn Minh Quân", "QuanLy", "admin", generate_password_hash("admin123"), 1, "Đang làm việc"),
-            ("NV002", "Trần Thảo Vy", "NhanVienBanHang", "nhanvien", generate_password_hash("nhanvien123"), 0, "Đang làm việc"),
-            ("NV003", "Lê Quốc Huy", "NhanVienKho", "kho", generate_password_hash("kho123"), 0, "Đang làm việc"),
+            ("NV001", "Nguyễn Minh Quân", "QuanLy", "admin", generate_password_hash("admin123"), 1, p_ql, "Đang làm việc"),
+            ("NV002", "Trần Thảo Vy", "NhanVienBanHang", "nhanvien", generate_password_hash("nhanvien123"), 0, p_bh, "Đang làm việc"),
+            ("NV003", "Lê Quốc Huy", "NhanVienKho", "kho", generate_password_hash("kho123"), 0, p_kho, "Đang làm việc"),
         ],
     )
 
@@ -181,59 +194,77 @@ def seed_data(conn):
     )
     conn.commit()
 
-    # 8. Phiếu mua hàng mẫu (SP003 đơn vị Lượng = 86,000,000 ₫ = 10 × 8.6tr của SP001)
+    # 8. Phiếu mua hàng (toàn bộ do NV003 lập; 4 lô cũ đã được NV001 duyệt, 1 lô mới Chờ duyệt)
     def mh(ma, sl, gia):
         return {"MaSP": ma, "SoLuong": sl, "DonGia": gia}
 
-    tao_phieu_mua(conn, "NCC001", _ngay(2, 5), [
+    pm1 = tao_phieu_mua(conn, "NCC001", _ngay(2, 5), [
         mh("SP001", 20, 8500000), mh("SP002", 15, 8450000), mh("SP003", 4, 85000000),
         mh("SP004", 8, 6200000), mh("SP008", 6, 9600000), mh("SP009", 4, 24000000),
         mh("SP013", 5, 11500000), mh("SP014", 2, 42000000), mh("SP015", 3, 34000000),
     ], ghi_chu="Lô nhập vàng miếng & trang sức định kỳ", ma_nv="NV003")
+    duyet_phieu_mua(conn, pm1, "NV001", can_approve=True)
 
-    tao_phieu_mua(conn, "NCC002", _ngay(2, 12), [
+    pm2 = tao_phieu_mua(conn, "NCC002", _ngay(2, 12), [
         mh("SP005", 5, 18500000), mh("SP006", 4, 25800000), mh("SP007", 6, 12400000),
         mh("SP010", 5, 14500000), mh("SP011", 10, 3800000), mh("SP012", 10, 4200000),
         mh("SP018", 30, 450000), mh("SP019", 20, 680000),
     ], ghi_chu="Lô nhập trang sức chế tác & bạc Ý", ma_nv="NV003")
+    duyet_phieu_mua(conn, pm2, "NV001", can_approve=True)
 
-    tao_phieu_mua(conn, "NCC003", _ngay(1, 3), [
+    pm3 = tao_phieu_mua(conn, "NCC003", _ngay(1, 3), [
         mh("SP016", 3, 38000000), mh("SP017", 3, 21000000),
-    ], ghi_chu="Lô kim cương GIA & Sapphire thiên nhiên", ma_nv="NV001")
+    ], ghi_chu="Lô kim cương GIA & Sapphire thiên nhiên", ma_nv="NV003")
+    duyet_phieu_mua(conn, pm3, "NV001", can_approve=True)
 
-    tao_phieu_mua(conn, "NCC001", _ngay(1, 20), [
+    pm4 = tao_phieu_mua(conn, "NCC001", _ngay(1, 20), [
         mh("SP001", 10, 8600000), mh("SP003", 2, 86000000), mh("SP004", 5, 6300000),
     ], ghi_chu="Bổ sung hàng bán chạy (vàng 1 chỉ & 1 lượng đồng bộ giá)", ma_nv="NV003")
+    duyet_phieu_mua(conn, pm4, "NV001", can_approve=True)
 
-    # 9. Phiếu bán hàng tại quầy mẫu
-    tao_phieu_ban(
+    # 1 Phiếu mua hàng mới giữ ở trạng thái Chờ duyệt
+    tao_phieu_mua(conn, "NCC004", date.today().isoformat(), [
+        mh("SP012", 4, 4250000), mh("SP019", 6, 680000),
+    ], ghi_chu="Bổ sung bông tai & dây bạc cuối tuần (chờ quản lý duyệt)", ma_nv="NV003")
+
+    # 9. Phiếu bán hàng tại quầy (toàn bộ do NV002 lập; 4 phiếu cũ đã duyệt, 1 phiếu hôm nay Chờ duyệt)
+    pb1 = tao_phieu_ban(
         conn, {"ten": "Nguyễn Văn An", "sdt": "0901111222", "dia_chi": "Quận 7, TP.HCM"},
         [{"MaSP": "SP001", "SoLuong": 3}, {"MaSP": "SP004", "SoLuong": 1}],
         _ngay(2, 18), ma_nv="NV002", pttt="Tiền mặt", so_tien_nhan=35000000,
     )
-    tao_phieu_ban(
+    duyet_phieu_ban(conn, pb1, "NV001", can_approve=True)
+
+    pb2 = tao_phieu_ban(
         conn, {"ten": "Trần Thị Bình", "sdt": "0912333444", "dia_chi": "TP. Thủ Đức, TP.HCM"},
         [{"MaSP": "SP008", "SoLuong": 1}, {"MaSP": "SP011", "SoLuong": 1}],
         _ngay(1, 8), ma_nv="NV002", pttt="Chuyển khoản",
     )
-    tao_phieu_ban(
+    duyet_phieu_ban(conn, pb2, "NV001", can_approve=True)
+
+    pb3 = tao_phieu_ban(
         conn, {"ten": "Lê Hoàng Cường", "sdt": "0987555666", "dia_chi": "Quận Bình Thạnh, TP.HCM"},
         [{"MaSP": "SP005", "SoLuong": 1}, {"MaSP": "SP001", "SoLuong": 2}],
         _ngay(1, 25), ma_nv="NV002", pttt="Tiền mặt", so_tien_nhan=40000000,
     )
-    tao_phieu_ban(
+    duyet_phieu_ban(conn, pb3, "NV001", can_approve=True)
+
+    pb4 = tao_phieu_ban(
         conn, {"ten": "Võ Thanh Hà", "sdt": "0909888777", "dia_chi": "Quận 3, TP.HCM"},
         [{"MaSP": "SP013", "SoLuong": 1}, {"MaSP": "SP019", "SoLuong": 1}],
         _ngay(0, min(date.today().day, 5)), ma_nv="NV002", pttt="Chuyển khoản",
     )
+    duyet_phieu_ban(conn, pb4, "NV001", can_approve=True)
+
+    # 1 Phiếu bán hàng hôm nay giữ ở trạng thái Chờ duyệt (chưa cộng doanh thu cho tới khi Quản lý duyệt)
     tao_phieu_ban(
         conn, {"ten": "Phạm Minh Đức", "sdt": "0938777888", "dia_chi": "Quận Gò Vấp, TP.HCM"},
-        [{"MaSP": "SP018", "SoLuong": 2}],
+        [{"MaSP": "SP018", "SoLuong": 2}, {"MaSP": "SP002", "SoLuong": 1}],
         date.today().isoformat(), ma_nv="NV002", pttt="Chuyển khoản",
-        ghi_chu="Khách mua quà tặng tại quầy",
+        ghi_chu="Khách mua quà tặng tại quầy (chờ quản lý phê duyệt)",
     )
 
-    # 10. Phiếu dịch vụ + Thu tiền dịch vụ + Lịch sử tình trạng mẫu
+    # 10. Phiếu dịch vụ + Thu tiền + Lịch sử tình trạng (do NV002 lập; 1 phiếu đã duyệt, 1 phiếu Chờ duyệt)
     so_dv1 = tao_phieu_dich_vu(
         conn, {"ten": "Trần Thị Bình", "sdt": "0912333444"},
         [
@@ -242,6 +273,7 @@ def seed_data(conn):
         ],
         _ngay(1, 10), ma_nv="NV002", hinh_thuc="Tiền mặt",
     )
+    duyet_phieu_dich_vu(conn, so_dv1, "NV001", can_approve=True)
     thu_tien_dich_vu(
         conn, so_dv1, 100000, hinh_thuc="Tiền mặt", ma_nv="NV002",
         ghi_chu="Khách thanh toán phần còn lại khi nhận trang sức", ngay_thu=_ngay(1, 15),
@@ -249,6 +281,7 @@ def seed_data(conn):
     for row in conn.execute("SELECT MaChiTiet FROM CT_PHIEUDICHVU WHERE SoPhieuDV = ?", (so_dv1,)).fetchall():
         cap_nhat_tinh_trang_dich_vu(conn, row["MaChiTiet"], "Đã giao", ma_nv="NV002", ghi_chu="Đã bàn giao cho khách")
 
+    # 1 Phiếu dịch vụ hôm nay giữ ở trạng thái Chờ duyệt
     tao_phieu_dich_vu(
         conn, {"ten": "Nguyễn Văn An", "sdt": "0901111222"},
         [
@@ -260,18 +293,25 @@ def seed_data(conn):
         date.today().isoformat(), ma_nv="NV002", hinh_thuc="Chuyển khoản",
     )
 
-    # 11. Phiếu kiểm kê kho mẫu (chụp đúng tồn kho tại ngày kiểm kê quá khứ)
+    # 11. Phiếu kiểm kê kho (do NV003 lập; 1 biên bản quá khứ đã duyệt, 1 biên bản hôm nay Chờ duyệt)
     ngay_kk_mau = _ngay(1, 28)
     kk_rows = lay_ton_kho_tai_ngay(conn, ngay_kk_mau)[:6]
     kk_items = [{"MaSP": r["MaSP"], "TonThucTe": r["TonTaiNgay"], "LyDoChenhLech": ""} for r in kk_rows]
     so_kk = tao_phieu_kiem_ke(conn, ngay_kk_mau, kk_items, ma_nv="NV003", ghi_chu="Kiểm kê đối chiếu cuối tháng")
-    xac_nhan_kiem_ke(conn, so_kk, ma_nv_xac_nhan="NV001", is_manager=True)
+    duyet_phieu_kiem_ke(conn, so_kk, ma_nv_xac_nhan="NV001", can_approve=True)
+
+    kk_today_rows = lay_ton_kho_tai_ngay(conn, date.today().isoformat())[:5]
+    kk_today_items = [{"MaSP": r["MaSP"], "TonThucTe": r["TonTaiNgay"], "LyDoChenhLech": ""} for r in kk_today_rows]
+    tao_phieu_kiem_ke(
+        conn, date.today().isoformat(), kk_today_items, ma_nv="NV003",
+        ghi_chu="Kiểm kê nhanh nhóm vàng miếng & nhẫn tròn (chờ quản lý xác nhận)",
+    )
 
     # 12. Nhật ký quy định khởi tạo ban đầu
     conn.execute(
         "INSERT INTO NHATKYTHAYDOIQUYDINH(LoaiQuyDinh, MaDoiTuong, GiaTriCu, GiaTriMoi, "
         "ThoiDiemCapNhat, MaNV_CapNhat, GhiChu) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        ("Quy định hệ thống", "THAMSO:1", None, "Trả trước 50% | Ngưỡng cảnh báo tồn: 2",
+        ("Quy định hệ thống", "THAMSO:1", None, "Trả trước 50% | Ngưỡng cảnh báo tồn: 2 | Tách bạch quyền lập & duyệt",
          f"{_ngay(2, 1)} 08:30:00", "NV001", "Khởi tạo tham số vận hành mặc định cho SevenTeen Jewellers"),
     )
     conn.commit()

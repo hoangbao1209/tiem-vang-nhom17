@@ -4,173 +4,270 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}{{ store.TenCuaHang }} – Quản lý cửa hàng{% endblock %}</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpolygon points='13,2 31,2 42,13 42,31 31,42 13,42 2,31 2,13' stroke='%238a5e10' stroke-width='2.4' fill='%23faf8f3'/%3E%3Ctext x='22' y='28' text-anchor='middle' font-family='Georgia,serif' font-size='18' font-weight='700' fill='%231c1917'%3E17%3C/text%3E%3C/svg%3E">
+  <meta name="theme-color" content="#11151f">
+  <title>{% block title %}{{ store.TenCuaHang }} — Hệ thống Quản lý Kinh doanh Vàng Bạc Đá Quý{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='10' fill='%2311151f' stroke='%23d8b56a' stroke-width='2.5'/%3E%3Ctext x='22' y='29' text-anchor='middle' font-family='Georgia,serif' font-size='20' font-weight='700' fill='%23d8b56a'%3E17%3C/text%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-  <div class="sidebar-backdrop no-print"></div>
-
-  <div class="admin-shell">
-    <aside class="admin-sidebar no-print" aria-label="Điều hướng nghiệp vụ">
-      <div class="sidebar-brand">
-        <div class="atelier-mark" aria-hidden="true">
-          <svg viewBox="0 0 44 44" fill="none">
-            <polygon points="13,2 31,2 42,13 42,31 31,42 13,42 2,31 2,13" stroke="currentColor" stroke-width="1.6" fill="#ffffff"/>
-          </svg>
-          <span>17</span>
-        </div>
-        <div>
-          <div class="sidebar-brand-name">{{ store.TenCuaHang }}</div>
-          <div class="sidebar-brand-sub">{{ g.user.VaiTro|role }}</div>
-        </div>
-      </div>
-
-      <a href="{{ url_for('admin.dashboard') }}" class="{{ 'active' if request.endpoint == 'admin.dashboard' else '' }}">
-        {{ icon('dashboard') }} <span>Tổng quan</span>
-      </a>
-
-      {% if has_perm('sales') or has_perm('services') or has_perm('service_status') or has_perm('customers') %}
-        <div class="nav-group-label">Bán hàng &amp; Dịch vụ</div>
-        {% if has_perm('sales') %}
-          <a href="{{ url_for('admin.sales') }}" class="{{ 'active' if 'sale' in (request.endpoint or '') else '' }}">
-            {{ icon('receipt') }} <span>Phiếu bán hàng</span>
-          </a>
-        {% endif %}
-        {% if has_perm('services') %}
-          <a href="{{ url_for('admin.services_vouchers') }}" class="{{ 'active' if request.endpoint in ('admin.services_vouchers','admin.service_create','admin.service_edit','admin.service_detail') else '' }}">
-            {{ icon('wrench') }} <span>Phiếu dịch vụ</span>
-          </a>
-        {% endif %}
-        {% if has_perm('service_status') %}
-          <a href="{{ url_for('admin.service_status_board') }}" class="{{ 'active' if request.endpoint == 'admin.service_status_board' else '' }}">
-            {{ icon('clock') }} <span>Tình trạng dịch vụ</span>
-          </a>
-        {% endif %}
-        {% if has_perm('customers') %}
-          <a href="{{ url_for('admin.customers_admin') }}" class="{{ 'active' if request.endpoint in ('admin.customers_admin','admin.customer_history') else '' }}">
-            {{ icon('users') }} <span>Khách hàng</span>
-          </a>
-        {% endif %}
-      {% endif %}
-
-      {% if has_perm('purchases') or has_perm('inventory_lookup') or has_perm('stocktakes') %}
-        <div class="nav-group-label">Kho kim hoàn</div>
-        {% if has_perm('purchases') %}
-          <a href="{{ url_for('admin.purchases') }}" class="{{ 'active' if 'purchase' in (request.endpoint or '') else '' }}">
-            {{ icon('package') }} <span>Phiếu mua hàng</span>
-          </a>
-        {% endif %}
-        {% if has_perm('inventory_lookup') %}
-          <a href="{{ url_for('admin.inventory_lookup') }}" class="{{ 'active' if request.endpoint == 'admin.inventory_lookup' else '' }}">
-            {{ icon('search') }} <span>Tra cứu tồn kho</span>
-          </a>
-        {% endif %}
-        {% if has_perm('stocktakes') %}
-          <a href="{{ url_for('admin.stocktakes') }}" class="{{ 'active' if 'stocktake' in (request.endpoint or '') else '' }}">
-            {{ icon('clipboard') }} <span>Kiểm kê kho</span>
-          </a>
-        {% endif %}
-      {% endif %}
-
-      {% if has_perm('report_inventory') or has_perm('report_revenue') %}
-        <div class="nav-group-label">Báo cáo &amp; Kỳ kế toán</div>
-        {% if has_perm('report_inventory') %}
-          <a href="{{ url_for('admin.report_inventory') }}" class="{{ 'active' if request.endpoint == 'admin.report_inventory' else '' }}">
-            {{ icon('chart') }} <span>Báo cáo tồn kho</span>
-          </a>
-        {% endif %}
-        {% if has_perm('report_revenue') %}
-          <a href="{{ url_for('admin.report_revenue') }}" class="{{ 'active' if request.endpoint == 'admin.report_revenue' else '' }}">
-            {{ icon('wallet') }} <span>Báo cáo doanh thu</span>
-          </a>
-        {% endif %}
-      {% endif %}
-
-      {% if has_perm('products') or has_perm('suppliers') or has_perm('categories') or has_perm('service_types') %}
-        <div class="nav-group-label">Danh mục</div>
-        {% if has_perm('products') %}
-          <a href="{{ url_for('admin.products_admin') }}" class="{{ 'active' if 'product' in (request.endpoint or '') else '' }}">
-            {{ icon('gem') }} <span>Sản phẩm</span>
-          </a>
-        {% endif %}
-        {% if has_perm('suppliers') %}
-          <a href="{{ url_for('admin.suppliers_admin') }}" class="{{ 'active' if request.endpoint == 'admin.suppliers_admin' else '' }}">
-            {{ icon('building') }} <span>Nhà cung cấp</span>
-          </a>
-        {% endif %}
-        {% if has_perm('categories') %}
-          <a href="{{ url_for('admin.categories_admin') }}" class="{{ 'active' if request.endpoint == 'admin.categories_admin' else '' }}">
-            {{ icon('tag') }} <span>Loại SP &amp; Đơn vị tính</span>
-          </a>
-        {% endif %}
-        {% if has_perm('service_types') %}
-          <a href="{{ url_for('admin.service_types_admin') }}" class="{{ 'active' if request.endpoint == 'admin.service_types_admin' else '' }}">
-            {{ icon('wrench') }} <span>Danh mục dịch vụ</span>
-          </a>
-        {% endif %}
-      {% endif %}
-
-      {% if has_perm('settings') %}
-        <div class="nav-group-label">Quản trị</div>
-        <a href="{{ url_for('admin.settings_admin') }}" class="{{ 'active' if request.endpoint == 'admin.settings_admin' else '' }}">
-          {{ icon('settings') }} <span>Quy định &amp; Tài khoản</span>
+  <div class="studio-app">
+    <header class="studio-header no-print">
+      <div class="studio-masthead">
+        <a href="{{ url_for('admin.dashboard') }}" class="studio-brand">
+          <div class="brand-seal">17</div>
+          <div>
+            <b>{{ store.TenCuaHang }}</b>
+            <small>Quản lý Kinh doanh Vàng Bạc Đá Quý</small>
+          </div>
         </a>
-      {% endif %}
 
-      <div class="sidebar-footer">
-        <div class="sidebar-user-box">
-          <div class="sidebar-user-name">{{ g.user.TenNV }}</div>
-          <div class="sidebar-user-role">{{ g.user.MaNV }} / {{ g.user.TenDangNhap }}</div>
-        </div>
-        <a href="{{ url_for('auth.change_password') }}" class="{{ 'active' if request.endpoint == 'auth.change_password' else '' }}">
-          {{ icon('key') }} <span>Đổi mật khẩu</span>
-        </a>
-        <a href="{{ url_for('auth.logout') }}">
-          {{ icon('logout') }} <span>Đăng xuất</span>
-        </a>
-      </div>
-    </aside>
-
-    <div class="admin-content-col">
-      <header class="admin-topbar no-print">
-        <div class="topbar-left">
-          <button type="button" id="mobile-nav-toggle" class="mobile-nav-btn" aria-label="Mở menu">
-            {{ icon('menu') }}
-          </button>
-          <span class="topbar-context">
-            <span>{{ store.TenCuaHang }}</span>
-            <span>/</span>
-            <span class="topbar-date">{{ today|date }}</span>
-          </span>
-        </div>
-        <div class="topbar-right">
-          <span class="topbar-role-pill">{{ g.user.VaiTro|role }}</span>
-          <span style="font-size:0.83rem;color:var(--text-secondary);font-weight:500;">{{ g.user.TenNV }}</span>
-          <a class="topbar-link" href="{{ url_for('auth.logout') }}">{{ icon('logout', 'icon-sm') }} Đăng xuất</a>
-        </div>
-      </header>
-
-      <main class="admin-main">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-          {% if messages %}
-            <div class="flash-list no-print">
-              {% for cat, msg in messages %}
-                <div class="alert alert-{{ cat }}">
-                  <span>{{ msg }}</span>
-                  <button type="button" class="alert-close" aria-label="Đóng">×</button>
-                </div>
-              {% endfor %}
-            </div>
+        <div class="studio-account">
+          {% if has_perm('approve_vouchers') %}
+            <a href="{{ url_for('admin.approvals') }}" class="btn btn-primary btn-sm">
+              {{ icon('shield', 'icon-sm') }} Duyệt phiếu
+              {% if pending_approvals.tong > 0 %}
+                <span style="background:rgba(17,21,31,0.3);padding:1px 7px;border-radius:999px;font-size:0.72rem;">{{ pending_approvals.tong }}</span>
+              {% endif %}
+            </a>
+          {% elif has_perm('create_sale') %}
+            <a href="{{ url_for('admin.sale_create') }}" class="btn btn-primary btn-sm">
+              {{ icon('plus', 'icon-sm') }} Lập phiếu bán
+            </a>
+          {% elif has_perm('create_purchase') %}
+            <a href="{{ url_for('admin.purchase_create') }}" class="btn btn-primary btn-sm">
+              {{ icon('plus', 'icon-sm') }} Lập phiếu mua
+            </a>
           {% endif %}
-        {% endwith %}
-        {% block content %}{% endblock %}
-      </main>
-    </div>
+
+          <div class="studio-avatar">{{ g.user.TenNV[:1]|upper }}</div>
+          <div class="studio-user-meta">
+            <strong>{{ g.user.TenNV }}</strong>
+            <span>{{ g.user.VaiTro|role }} • {{ g.user.MaNV }}</span>
+          </div>
+          <a href="{{ url_for('auth.change_password') }}" class="btn btn-ghost-light btn-sm" title="Đổi mật khẩu">
+            {{ icon('key', 'icon-sm') }}
+          </a>
+          <a href="{{ url_for('auth.logout') }}" class="btn btn-ghost-light btn-sm">
+            {{ icon('logout', 'icon-sm') }} Đăng xuất
+          </a>
+        </div>
+      </div>
+
+      {% set ep = request.endpoint or '' %}
+      <nav class="studio-nav" aria-label="Điều hướng nghiệp vụ">
+        <a href="{{ url_for('admin.dashboard') }}" class="studio-navlink {{ 'is-active' if ep == 'admin.dashboard' else '' }}">
+          {{ icon('dashboard', 'icon-sm') }} Tổng quan
+        </a>
+
+        {% if has_perm('approve_vouchers') %}
+          <a href="{{ url_for('admin.approvals') }}" class="studio-navlink {{ 'is-active' if ep == 'admin.approvals' else '' }}">
+            {{ icon('shield', 'icon-sm') }} Duyệt phiếu
+            {% if pending_approvals.tong > 0 %}
+              <span class="nav-pill">{{ pending_approvals.tong }}</span>
+            {% endif %}
+          </a>
+        {% endif %}
+
+        {% if has_perm('create_sale') or has_perm('create_service') %}
+          <details class="nav-dropdown {{ 'is-active' if ep in ('admin.sale_create','admin.sale_edit','admin.service_create','admin.service_edit','admin.service_status_board') else '' }}">
+            <summary>{{ icon('receipt', 'icon-sm') }} Lập chứng từ Bán &amp; DV {{ icon('down', 'icon-sm') }}</summary>
+            <div class="nav-popover">
+              {% if has_perm('create_sale') %}
+                <a href="{{ url_for('admin.sale_create') }}" class="{{ 'is-current' if ep == 'admin.sale_create' else '' }}">
+                  {{ icon('plus', 'icon-sm') }} Lập phiếu bán hàng
+                </a>
+              {% endif %}
+              {% if has_perm('create_service') %}
+                <a href="{{ url_for('admin.service_create') }}" class="{{ 'is-current' if ep == 'admin.service_create' else '' }}">
+                  {{ icon('plus', 'icon-sm') }} Lập phiếu dịch vụ
+                </a>
+                <a href="{{ url_for('admin.service_status_board') }}" class="{{ 'is-current' if ep == 'admin.service_status_board' else '' }}">
+                  {{ icon('clock', 'icon-sm') }} Bàn giao &amp; tiến độ dịch vụ
+                </a>
+              {% endif %}
+            </div>
+          </details>
+        {% endif %}
+
+        {% if has_perm('create_purchase') or has_perm('create_stocktake') %}
+          <details class="nav-dropdown {{ 'is-active' if ep in ('admin.purchase_create','admin.purchase_edit','admin.stocktake_create') else '' }}">
+            <summary>{{ icon('package', 'icon-sm') }} Nghiệp vụ Kho {{ icon('down', 'icon-sm') }}</summary>
+            <div class="nav-popover">
+              {% if has_perm('create_purchase') %}
+                <a href="{{ url_for('admin.purchase_create') }}" class="{{ 'is-current' if ep == 'admin.purchase_create' else '' }}">
+                  {{ icon('plus', 'icon-sm') }} Lập phiếu mua hàng (nhập kho)
+                </a>
+              {% endif %}
+              {% if has_perm('create_stocktake') %}
+                <a href="{{ url_for('admin.stocktake_create') }}" class="{{ 'is-current' if ep == 'admin.stocktake_create' else '' }}">
+                  {{ icon('clipboard', 'icon-sm') }} Lập phiếu kiểm kê kho
+                </a>
+              {% endif %}
+            </div>
+          </details>
+        {% endif %}
+
+        {# TRA CỨU — Mở cho cả 3 vai trò #}
+        <details class="nav-dropdown {{ 'is-active' if ep in ('admin.inventory_lookup','admin.customers_admin','admin.customer_history','admin.sales','admin.sale_detail','admin.purchases','admin.purchase_detail','admin.services_vouchers','admin.service_detail','admin.service_status_board','admin.stocktakes','admin.stocktake_detail') else '' }}">
+          <summary>{{ icon('search', 'icon-sm') }} Tra cứu {{ icon('down', 'icon-sm') }}</summary>
+          <div class="nav-popover">
+            <a href="{{ url_for('admin.inventory_lookup') }}" class="{{ 'is-current' if ep == 'admin.inventory_lookup' else '' }}">
+              {{ icon('gem', 'icon-sm') }} Tra cứu tồn kho &amp; giá bán
+            </a>
+            <a href="{{ url_for('admin.customers_admin') }}" class="{{ 'is-current' if ep in ('admin.customers_admin','admin.customer_history') else '' }}">
+              {{ icon('users', 'icon-sm') }} Khách hàng &amp; lịch sử GD
+            </a>
+            <a href="{{ url_for('admin.sales') }}" class="{{ 'is-current' if ep in ('admin.sales','admin.sale_detail') else '' }}">
+              {{ icon('receipt', 'icon-sm') }} Tra cứu phiếu bán hàng
+            </a>
+            <a href="{{ url_for('admin.purchases') }}" class="{{ 'is-current' if ep in ('admin.purchases','admin.purchase_detail') else '' }}">
+              {{ icon('package', 'icon-sm') }} Tra cứu phiếu mua hàng
+            </a>
+            <a href="{{ url_for('admin.services_vouchers') }}" class="{{ 'is-current' if ep in ('admin.services_vouchers','admin.service_detail') else '' }}">
+              {{ icon('wrench', 'icon-sm') }} Tra cứu phiếu dịch vụ
+            </a>
+            <a href="{{ url_for('admin.service_status_board') }}" class="{{ 'is-current' if ep == 'admin.service_status_board' else '' }}">
+              {{ icon('clock', 'icon-sm') }} Tình trạng dịch vụ
+            </a>
+            <a href="{{ url_for('admin.stocktakes') }}" class="{{ 'is-current' if ep in ('admin.stocktakes','admin.stocktake_detail') else '' }}">
+              {{ icon('clipboard', 'icon-sm') }} Tra cứu biên bản kiểm kê
+            </a>
+          </div>
+        </details>
+
+        {# DANH MỤC — Tra cứu cho cả 3 vai trò; chỉnh sửa theo manage_catalog #}
+        <details class="nav-dropdown {{ 'is-active' if ep in ('admin.products_admin','admin.product_edit','admin.suppliers_admin','admin.categories_admin','admin.service_types_admin') else '' }}">
+          <summary>{{ icon('gem', 'icon-sm') }} Danh mục {{ icon('down', 'icon-sm') }}</summary>
+          <div class="nav-popover">
+            <a href="{{ url_for('admin.products_admin') }}" class="{{ 'is-current' if ep in ('admin.products_admin','admin.product_edit') else '' }}">
+              {{ icon('gem', 'icon-sm') }} Sản phẩm vàng bạc đá quý
+            </a>
+            <a href="{{ url_for('admin.suppliers_admin') }}" class="{{ 'is-current' if ep == 'admin.suppliers_admin' else '' }}">
+              {{ icon('building', 'icon-sm') }} Nhà cung cấp
+            </a>
+            <a href="{{ url_for('admin.service_types_admin') }}" class="{{ 'is-current' if ep == 'admin.service_types_admin' else '' }}">
+              {{ icon('wrench', 'icon-sm') }} Danh mục dịch vụ
+            </a>
+            <a href="{{ url_for('admin.categories_admin') }}" class="{{ 'is-current' if ep == 'admin.categories_admin' else '' }}">
+              {{ icon('tag', 'icon-sm') }} Loại sản phẩm &amp; ĐVT
+            </a>
+          </div>
+        </details>
+
+        {% if has_perm('view_reports') %}
+          <details class="nav-dropdown {{ 'is-active' if ep in ('admin.report_inventory','admin.report_revenue') else '' }}">
+            <summary>{{ icon('chart', 'icon-sm') }} Báo cáo {{ icon('down', 'icon-sm') }}</summary>
+            <div class="nav-popover">
+              <a href="{{ url_for('admin.report_revenue') }}" class="{{ 'is-current' if ep == 'admin.report_revenue' else '' }}">
+                {{ icon('wallet', 'icon-sm') }} Báo cáo doanh thu
+              </a>
+              <a href="{{ url_for('admin.report_inventory') }}" class="{{ 'is-current' if ep == 'admin.report_inventory' else '' }}">
+                {{ icon('chart', 'icon-sm') }} Báo cáo tồn kho &amp; Chốt kỳ
+              </a>
+            </div>
+          </details>
+        {% endif %}
+
+        {% if has_perm('manage_users') or has_perm('manage_settings') %}
+          <details class="nav-dropdown {{ 'is-active' if ep in ('admin.permissions_admin','admin.settings_admin') else '' }}">
+            <summary>{{ icon('settings', 'icon-sm') }} Quản trị {{ icon('down', 'icon-sm') }}</summary>
+            <div class="nav-popover">
+              {% if has_perm('manage_users') %}
+                <a href="{{ url_for('admin.permissions_admin') }}" class="{{ 'is-current' if ep == 'admin.permissions_admin' else '' }}">
+                  {{ icon('users', 'icon-sm') }} Cấp phát quyền &amp; Tài khoản
+                </a>
+              {% endif %}
+              {% if has_perm('manage_settings') %}
+                <a href="{{ url_for('admin.settings_admin') }}" class="{{ 'is-current' if ep == 'admin.settings_admin' else '' }}">
+                  {{ icon('settings', 'icon-sm') }} Quy định hệ thống &amp; Sao lưu
+                </a>
+              {% endif %}
+            </div>
+          </details>
+        {% endif %}
+
+        <span class="nav-date">{{ icon('calendar', 'icon-sm') }} {{ today|date }}</span>
+      </nav>
+    </header>
+
+    <main class="studio-main">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="flash-list no-print">
+            {% for cat, msg in messages %}
+              <div class="alert alert-{{ cat }}">
+                <span>{{ msg }}</span>
+                <button type="button" class="alert-close" aria-label="Đóng">×</button>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+    </main>
   </div>
+
+  {# MODAL XEM SẢN PHẨM 3D TƯƠNG TÁC #}
+  <dialog id="product-3d-dialog" class="no-print" aria-labelledby="p3d-title">
+    <div class="dialog-head">
+      <div>
+        <div style="font-size:0.72rem;color:var(--gold-300);letter-spacing:0.12em;text-transform:uppercase;font-weight:700;">
+          <span id="p3d-code">SP001</span> • <span id="p3d-cat">Danh mục</span>
+        </div>
+        <h3 id="p3d-title">Chi tiết sản phẩm 3D</h3>
+      </div>
+      <button type="button" id="p3d-close" class="btn btn-ghost-light btn-sm" aria-label="Đóng">✕</button>
+    </div>
+    <div class="dialog-body">
+      <div class="product-3d-grid">
+        <div class="product-3d-wrap">
+          <div id="p3d-stage" class="product-3d-stage is-auto-3d">
+            <span class="viewer-3d-hint">Kéo để xoay 3D • Phóng to</span>
+            <div class="glare-layer"></div>
+            <img id="p3d-img" src="" alt="">
+          </div>
+          <div class="viewer-3d-bar">
+            <button type="button" id="p3d-orbit" class="btn btn-outline btn-sm">Xoay 3D</button>
+            <button type="button" id="p3d-zoom" class="btn btn-outline btn-sm">Phóng to 1.6×</button>
+            <button type="button" id="p3d-reset" class="btn btn-outline btn-sm">Đặt lại góc</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="inset-band" style="margin-top:0;">
+            <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--border);">
+              <span class="muted">Đơn giá bán niêm yết</span>
+              <strong id="p3d-sell" class="mono" style="color:var(--gold-600);font-size:1.08rem;">—</strong>
+            </div>
+            <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--border);">
+              <span class="muted">Đơn giá nhập gần nhất</span>
+              <strong id="p3d-buy" class="mono">—</strong>
+            </div>
+            <div style="display:flex;justify-content:space-between;padding:5px 0;">
+              <span class="muted">Tồn kho hiện tại</span>
+              <strong id="p3d-stock" class="mono" style="color:var(--emerald);">—</strong>
+            </div>
+          </div>
+          <div style="font-size:0.84rem;">
+            <div style="font-weight:700;color:var(--obsidian);margin-bottom:4px;">Quy cách &amp; Chất liệu</div>
+            <div id="p3d-spec" style="color:var(--slate-700);">—</div>
+          </div>
+          <div style="font-size:0.84rem;">
+            <div style="font-weight:700;color:var(--obsidian);margin-bottom:4px;">Chế độ bảo hành</div>
+            <div id="p3d-warranty" style="color:var(--slate-700);">—</div>
+          </div>
+          <div style="font-size:0.83rem;color:var(--slate-500);line-height:1.55;" id="p3d-desc"></div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin-top:16px;padding-top:12px;border-top:1px solid #f0e8da;">
+        <button type="button" id="p3d-close-foot" class="btn btn-dark btn-sm">Đóng cửa sổ</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>
